@@ -8,9 +8,20 @@ need the decision model's answers per request.
 This module evaluates a recipe's priority-ordered rules against one evidence
 packet row. Conditions the packet cannot answer are counted, never read as
 false, so a caller can tell "did not match" from "could not be decided".
+
+A choice label is decided only when the published values can decide it: a
+condition-level predicate reads that option's probability directly, a
+two-option question with a signal predicate is an operating point, and a signal
+predicate the option fails proves a non-match. Otherwise the router matches the
+option the model chose, and the replay evidence publishes every option's
+probability but not the chosen key, so the condition stays unknown.
 """
 
 from __future__ import annotations
+
+# The P(yes) a Noul answer needs when the rule declares no predicate
+# (config.DefaultSystemOneNoulThreshold).
+DEFAULT_NOUL_THRESHOLD = 0.5
 
 SIGNAL_LIST_KINDS = {
     "keyword": "keyword",
@@ -42,41 +53,77 @@ def _systemone_score(row, name, label=None):
     return score if isinstance(score, (int, float)) else None
 
 
-def _gte(predicate):
-    if not isinstance(predicate, dict):
+def _matches(value, predicate):
+    """Evaluate the numeric bounds a declared predicate may carry."""
+    if not isinstance(predicate, dict) or not predicate:
         return None
-    value = predicate.get("gte")
-    return value if isinstance(value, (int, float)) else None
+    if set(predicate) - {"gt", "gte", "lt", "lte"}:
+        return None
+    if any(type(bound) not in (int, float) for bound in predicate.values()):
+        return None
+    bounds = (
+        ("gt", lambda a, b: a > b),
+        ("gte", lambda a, b: a >= b),
+        ("lt", lambda a, b: a < b),
+        ("lte", lambda a, b: a <= b),
+    )
+    return all(
+        check(value, predicate[name]) for name, check in bounds if name in predicate
+    )
 
 
-def leaf_state(recipe, row, condition, confidence):
+def leaf_state(recipe, row, condition):
     """Return True/False, or None when the packet cannot answer the condition."""
     kind = condition.get("type")
     name = condition.get("name")
     if not isinstance(kind, str) or not isinstance(name, str):
         return None
-    if kind == "systemone":
-        label = condition.get("label")
-        score = _systemone_score(row, name, label)
-        if score is None:
-            return None
-        if label is not None:
-            return score >= confidence
-        predicate = condition.get("predicate")
-        cutoff = _gte(predicate)
-        if cutoff is None:
-            declared = signal_definition(recipe, "systemone", name) or {}
-            cutoff = _gte(declared.get("predicate"))
-        return cutoff is None or score >= cutoff
     if kind == "projection":
         return name in (row.get("projections") or [])
-    key = SIGNAL_LIST_KINDS.get(kind)
-    if key is None:
+    if kind != "systemone":
+        key = SIGNAL_LIST_KINDS.get(kind)
+        if key is None:
+            return None
+        return name in ((row.get("signals") or {}).get(key) or [])
+    declared = signal_definition(recipe, "systemone", name) or {}
+    question = declared.get("question") or {}
+    question_type = question.get("type")
+    label = condition.get("label")
+    value = _systemone_score(row, name, label)
+    leaf_predicate = condition.get("predicate")
+    if leaf_predicate is not None:
+        return None if value is None else _matches(value, leaf_predicate)
+    if value is None:
         return None
-    return name in ((row.get("signals") or {}).get(key) or [])
+    counted = declared.get("labels")
+    counted = counted if isinstance(counted, list) and counted else None
+    signal_predicate = declared.get("predicate")
+    if label is not None:
+        if counted is not None and label not in counted:
+            return False
+        if question_type == "choice":
+            if signal_predicate is None:
+                return None
+            decision = _matches(value, signal_predicate)
+            if decision is False:
+                return False
+            choices = question.get("choices") or []
+            return decision if isinstance(choices, list) and len(choices) == 2 else None
+        if question_type in ("set", "span"):
+            return (
+                None if signal_predicate is None else _matches(value, signal_predicate)
+            )
+        return None
+    if question_type == "noul":
+        return _matches(value, signal_predicate or {"gte": DEFAULT_NOUL_THRESHOLD})
+    if question_type in ("choice", "set", "span"):
+        return None
+    if signal_predicate is not None:
+        return _matches(value, signal_predicate)
+    return value > 0
 
 
-def node_state(recipe, row, node, confidence, unknown):
+def node_state(recipe, row, node, unknown):
     """Evaluate one rule node; None means an unknown leaf made it undecidable."""
     if not isinstance(node, dict):
         return None
@@ -85,15 +132,13 @@ def node_state(recipe, row, node, confidence, unknown):
         children = node.get("conditions") or []
         if len(children) != 1:
             return None
-        inner = node_state(recipe, row, children[0], confidence, unknown)
+        inner = node_state(recipe, row, children[0], unknown)
         return None if inner is None else not inner
     if operator in ("AND", "OR"):
         children = node.get("conditions") or []
         if not children:
             return None
-        states = [
-            node_state(recipe, row, child, confidence, unknown) for child in children
-        ]
+        states = [node_state(recipe, row, child, unknown) for child in children]
         if operator == "AND":
             if any(state is False for state in states):
                 return False
@@ -103,7 +148,7 @@ def node_state(recipe, row, node, confidence, unknown):
         return None if any(state is None for state in states) else False
     if operator is not None:
         return None
-    state = leaf_state(recipe, row, node, confidence)
+    state = leaf_state(recipe, row, node)
     if state is None:
         unknown[f"{node.get('type')}:{node.get('name')}"] = (
             unknown.get(f"{node.get('type')}:{node.get('name')}", 0) + 1
@@ -111,7 +156,7 @@ def node_state(recipe, row, node, confidence, unknown):
     return state
 
 
-def select(recipe, row, confidence=0.5, unknown=None):
+def select(recipe, row, unknown=None):
     """Return the first matching decision in priority order, or None."""
     decisions = recipe.get("decisions") or []
     unknown = {} if unknown is None else unknown
@@ -122,7 +167,7 @@ def select(recipe, row, confidence=0.5, unknown=None):
         rules = decision.get("rules")
         if not rules:
             return decision
-        if node_state(recipe, row, rules, confidence, unknown) is True:
+        if node_state(recipe, row, rules, unknown) is True:
             return decision
     return None
 
@@ -133,12 +178,12 @@ def _model(decision):
     return first.get("model") if isinstance(first, dict) else None
 
 
-def replay(recipe, rows, confidence=0.5):
+def replay(recipe, rows):
     """Route every evidence row; report rows no decision and no catch-all cover."""
     unknown = {}
     routed = []
     for row in rows:
-        decision = select(recipe, row, confidence, unknown)
+        decision = select(recipe, row, unknown)
         routed.append(
             {
                 "request_id": row.get("request_id"),
@@ -150,12 +195,12 @@ def replay(recipe, rows, confidence=0.5):
     return {"rows": routed, "unknown_conditions": dict(sorted(unknown.items()))}
 
 
-def signature(before, after, rows, confidence=0.5):
+def signature(before, after, rows):
     """Return the rows two recipes route differently, with both decisions."""
     changed = []
     for row in rows:
-        old = select(before, row, confidence)
-        new = select(after, row, confidence)
+        old = select(before, row)
+        new = select(after, row)
         old_name, new_name = (old or {}).get("name"), (new or {}).get("name")
         if old_name != new_name:
             changed.append(

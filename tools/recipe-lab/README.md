@@ -476,8 +476,13 @@ decision, the selected model, the observed duration, the published signal
 values (`systemone:<question>` and `systemone:<question>:<label>`) and the
 projection scores. A record that did not carry those facts is counted under
 `coverage.excluded` with a reason instead of being read as an observed value.
-This is the evidence a choice, score or projection edit needs; the window
-signature only reads the wire shape.
+
+`rule_replay` decides a choice label only when the published values can: a
+condition-level predicate reads that option's probability, a two-option
+question with a signal predicate is an operating point, and a signal predicate
+the option fails proves a non-match. Otherwise the router matches the option
+the model chose, and the replay record publishes every option's probability but
+not the chosen key, so the condition is reported as unknown rather than guessed.
 
 ## Agent-driven loop
 

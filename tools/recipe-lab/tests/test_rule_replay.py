@@ -9,7 +9,14 @@ RECIPE = {
     "strategy": "priority",
     "signals": {
         "systemone": [
-            {"name": "task", "question": {"type": "choice"}},
+            {
+                "name": "task",
+                "question": {
+                    "type": "choice",
+                    "choices": [{"key": "code"}, {"key": "facts"}],
+                },
+                "predicate": {"gte": 0.6},
+            },
             {
                 "name": "tool_use",
                 "question": {"type": "noul"},
@@ -114,6 +121,66 @@ def test_unknown_leaf_does_not_match_but_is_counted():
 def test_unknown_leaf_does_not_block_a_true_sibling_in_or():
     evidence = row(signals={"conversation": ["tool_loop"]})
     assert rule_replay.select(RECIPE, evidence)["name"] == "agentic"
+
+
+def _multi_choice(**signal):
+    recipe = copy.deepcopy(RECIPE)
+    recipe["signals"]["systemone"].append(
+        {
+            "name": "kind",
+            "question": {
+                "type": "choice",
+                "choices": [{"key": key} for key in ("chat", "code", "stem", "facts")],
+            },
+            **signal,
+        }
+    )
+    recipe["decisions"].append(
+        {
+            "name": "casual",
+            "priority": 200,
+            "modelRefs": [{"model": "qwen"}],
+            "rules": {
+                "operator": "AND",
+                "conditions": [{"type": "systemone", "name": "kind", "label": "chat"}],
+            },
+        }
+    )
+    return recipe
+
+
+def test_multi_choice_label_without_a_predicate_stays_unknown():
+    recipe = _multi_choice()
+    unknown = {}
+    evidence = row(signal_values={"systemone:kind:chat": 0.99})
+    assert rule_replay.select(recipe, evidence, unknown)["name"] == "fast"
+    assert unknown["systemone:kind"] == 1
+
+
+def test_a_signal_predicate_the_label_fails_proves_a_non_match():
+    recipe = _multi_choice(predicate={"gte": 0.6})
+    unknown = {}
+    evidence = row(signal_values={"systemone:kind:chat": 0.2})
+    assert rule_replay.select(recipe, evidence, unknown)["name"] == "fast"
+    assert "systemone:kind" not in unknown
+
+
+def test_a_condition_predicate_decides_a_multi_choice_label():
+    recipe = _multi_choice()
+    leaf = recipe["decisions"][-1]["rules"]["conditions"][0]
+    leaf["predicate"] = {"gte": 0.7}
+    assert (
+        rule_replay.select(recipe, row(signal_values={"systemone:kind:chat": 0.8}))[
+            "name"
+        ]
+        == "casual"
+    )
+    assert (
+        rule_replay.select(recipe, row(signal_values={"systemone:kind:chat": 0.5}))[
+            "name"
+        ]
+        == "fast"
+    )
 
 
 def test_signature_lists_only_changed_rows():
