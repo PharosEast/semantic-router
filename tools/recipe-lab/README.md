@@ -251,7 +251,9 @@ recipe-lab loop --workspace "$WORK" decision-summary --card card.json
 ```
 
 `record` imports one independently graded arm behind its fingerprint; `next`
-exports development attribution with related casebook references; `tree`
+exports development attribution with related casebook references and, with
+`--memory selective`, the three-part agent context (ancestor path, Pareto
+front and recent reflections); `tree`
 derives the read-only search tree (root, edit family, equivalence class,
 completed study) from the same ledger and cards; `state` turns that tree into
 the F1–F7 posture features and a rule-based `STOP`/`MEASURE`/`EXPLORE`/

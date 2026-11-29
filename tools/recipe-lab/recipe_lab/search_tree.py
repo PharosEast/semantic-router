@@ -416,9 +416,13 @@ def build(ledger, parent_id, *, fast, cards=(), signal_evidence=None, headroom=N
         order += 1
         family, class_id = _locate(_study_predicate(summary.get("action") or {}))
         if family is None:
+            study["family"] = None
+            study["class_id"] = None
             study["unmatched_reason"] = "unrecognized edit action"
             unmatched.append(study)
             continue
+        study["family"] = family
+        study["class_id"] = class_id
         study["reward"] = _reward(summary, parent)
         node = by_id.get(class_id)
         if node is None:

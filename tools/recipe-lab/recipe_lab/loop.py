@@ -504,6 +504,16 @@ def main(argv=None, *, prog=None):
     )
     nxt.add_argument("--symptom", action="append", default=[])
     nxt.add_argument("--schedule-card", type=Path, action="append", default=[])
+    nxt.add_argument(
+        "--memory",
+        choices=("all", "selective"),
+        default="all",
+        help="export the whole history or the selective agent context",
+    )
+    nxt.add_argument("--parent", help="verified parent for --memory selective")
+    nxt.add_argument("--fast", help="fast binding for --memory selective")
+    nxt.add_argument("--signal-evidence", type=Path)
+    nxt.add_argument("--headroom", type=Path)
     tree = subs.add_parser(
         "tree", help="derive the read-only search tree from the ledger"
     )
@@ -625,6 +635,26 @@ def main(argv=None, *, prog=None):
             result = {"record_id": result["record_id"], "arm": result["arm"]}
         elif args.cmd == "next":
             result = next_context(ledger, args.symptom, args.schedule_card)
+            if args.memory == "selective":
+                check(
+                    args.parent and args.fast,
+                    "--memory selective requires --parent and --fast",
+                )
+                if __package__:
+                    from . import memory as memory_module
+                    from . import search_tree as tree_module
+                else:
+                    import memory as memory_module
+                    import search_tree as tree_module
+                tree = tree_module.build(
+                    ledger,
+                    args.parent,
+                    fast=args.fast,
+                    cards=args.schedule_card,
+                    signal_evidence=args.signal_evidence,
+                    headroom=args.headroom,
+                )
+                result["memory"] = memory_module.selective(tree)
         elif args.cmd == "tree":
             if __package__:
                 from . import search_tree as tree_module

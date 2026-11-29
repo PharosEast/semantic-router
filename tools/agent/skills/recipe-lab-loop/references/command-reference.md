@@ -368,11 +368,15 @@ document; report delivery goes to stderr.
   packet's split allocation binds; `--split holdout` seals evaluation data
   away from proposals. `--based-on` checks the parent deployment and, on
   dev, comparability of the frozen task/judge/window controls.
-- `recipe-lab loop next [--symptom S] [--schedule-card CARD]`
+- `recipe-lab loop next [--symptom S] [--schedule-card CARD]
+  [--memory selective --parent REC --fast F [--signal-evidence PACKET]
+  [--headroom REPORT]]`
   Export development attribution: measurements (with per-case terminal
   details), comparisons, symptoms, excluded measurements and casebook
   references. Assignment-bound dev measurements stay withheld until their
-  completed `--schedule-card` releases them.
+  completed `--schedule-card` releases them. `--memory selective` adds the
+  ancestor path, global Pareto front and recent reflections derived from the
+  same tree; the default export is unchanged.
 - `recipe-lab loop tree --parent REC --fast F [--schedule-card CARD]
   [--signal-evidence PACKET] [--headroom MANIFEST]`
   Derive the read-only search tree from the verified development parent and
