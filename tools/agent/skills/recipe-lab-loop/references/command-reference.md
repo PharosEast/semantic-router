@@ -373,6 +373,15 @@ document; report delivery goes to stderr.
   details), comparisons, symptoms, excluded measurements and casebook
   references. Assignment-bound dev measurements stay withheld until their
   completed `--schedule-card` releases them.
+- `recipe-lab loop tree --parent REC --fast F [--schedule-card CARD]
+  [--signal-evidence PACKET] [--headroom MANIFEST]`
+  Derive the read-only search tree from the verified development parent and
+  its completed schedule cards: root, edit families, declared equivalence
+  classes and the studies attached to them, with the design reward mapping
+  (`advance` / `revise` / `drop`; `defer` and invalid attempts are not
+  counted). `--signal-evidence` fills `changed_requests` for the classes it
+  can replay; `--headroom` only pins the manifest hash for the later state
+  layer. The command never writes to the ledger and never dispatches.
 - `recipe-lab loop plan-space --config C --public-model M --strong S
   --fast F [--anchor A] [--reference R] [--edit-space FILE]
   [--signal-evidence PACKET]`

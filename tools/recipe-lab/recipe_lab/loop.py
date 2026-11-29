@@ -504,6 +504,14 @@ def main(argv=None, *, prog=None):
     )
     nxt.add_argument("--symptom", action="append", default=[])
     nxt.add_argument("--schedule-card", type=Path, action="append", default=[])
+    tree = subs.add_parser(
+        "tree", help="derive the read-only search tree from the ledger"
+    )
+    tree.add_argument("--parent", required=True)
+    tree.add_argument("--fast", required=True)
+    tree.add_argument("--schedule-card", type=Path, action="append", default=[])
+    tree.add_argument("--signal-evidence", type=Path)
+    tree.add_argument("--headroom", type=Path)
     planner.add_arguments(subs)
     improver_eval.add_arguments(subs)
     search_accounting.add_arguments(subs)
@@ -609,6 +617,19 @@ def main(argv=None, *, prog=None):
             result = {"record_id": result["record_id"], "arm": result["arm"]}
         elif args.cmd == "next":
             result = next_context(ledger, args.symptom, args.schedule_card)
+        elif args.cmd == "tree":
+            if __package__:
+                from . import search_tree as tree_module
+            else:
+                import search_tree as tree_module
+            result = tree_module.build(
+                ledger,
+                args.parent,
+                fast=args.fast,
+                cards=args.schedule_card,
+                signal_evidence=args.signal_evidence,
+                headroom=args.headroom,
+            )
         elif args.cmd in ("plan-space", "plan-dev"):
             result = planner.run(ledger, args)
         elif args.cmd == "search-freeze":
