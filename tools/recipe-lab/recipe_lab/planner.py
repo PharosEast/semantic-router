@@ -38,6 +38,11 @@ def add_arguments(subs):
     inventory.add_argument("--config", required=True, type=Path)
     inventory.add_argument("--public-model", required=True)
     inventory.add_argument("--strong", required=True)
+    inventory.add_argument(
+        "--signal-evidence",
+        type=Path,
+        help="signal-evidence packet used to count re-routed requests per edit class",
+    )
     dev = subs.add_parser(
         "plan-dev", help="rank candidate probes using verified development requests"
     )
@@ -243,6 +248,21 @@ def reference_candidate(
 def inventory_for(doc, source_sha, public, strong, args):
     fast = args.fast
     space = build_space(doc, public_model=public, strong=strong, fast=fast)
+    packet = getattr(args, "signal_evidence", None)
+    if packet:
+        if __package__:
+            from .exposure import annotate
+        else:
+            from exposure import annotate
+        space["exposure"] = annotate(
+            doc,
+            space,
+            packet,
+            public=public,
+            strong=strong,
+            fast=fast,
+            base_sha=source_sha,
+        )
     cards = model_cards(doc)
     recipe = require_isolated(doc, public)
     candidates = list(space["candidates"])

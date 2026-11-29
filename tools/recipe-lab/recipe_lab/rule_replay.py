@@ -50,7 +50,9 @@ def _systemone_score(row, name, label=None):
     values = row.get("signal_values") or {}
     key = f"systemone:{name}" if label is None else f"systemone:{name}:{label}"
     score = values.get(key)
-    return score if isinstance(score, (int, float)) else None
+    if isinstance(score, bool) or not isinstance(score, (int, float)):
+        return None
+    return score
 
 
 def _matches(value, predicate):
@@ -178,6 +180,11 @@ def _model(decision):
     return first.get("model") if isinstance(first, dict) else None
 
 
+def route(decision):
+    """The decision name and first bound model a row would take."""
+    return ((decision or {}).get("name"), _model(decision))
+
+
 def replay(recipe, rows):
     """Route every evidence row; report rows no decision and no catch-all cover."""
     unknown = {}
@@ -196,21 +203,21 @@ def replay(recipe, rows):
 
 
 def signature(before, after, rows):
-    """Return the rows two recipes route differently, with both decisions."""
+    """Return the rows two recipes route differently, with decisions and models."""
     changed = []
     for row in rows:
         old = select(before, row)
         new = select(after, row)
-        old_name, new_name = (old or {}).get("name"), (new or {}).get("name")
-        if old_name != new_name:
-            changed.append(
-                {
-                    "request_id": row.get("request_id"),
-                    "before": old_name,
-                    "after": new_name,
-                    "before_model": _model(old),
-                    "after_model": _model(new),
-                    "duration_ms": row.get("duration_ms"),
-                }
-            )
+        if route(old) == route(new):
+            continue
+        changed.append(
+            {
+                "request_id": row.get("request_id"),
+                "before": (old or {}).get("name"),
+                "after": (new or {}).get("name"),
+                "before_model": _model(old),
+                "after_model": _model(new),
+                "duration_ms": row.get("duration_ms"),
+            }
+        )
     return changed

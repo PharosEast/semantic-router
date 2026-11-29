@@ -163,7 +163,7 @@ def verify_guards(recipe, decision, space):
     assistant_name = space.get("assistant_signal")
     tools = named(conversation, tools_name, "conversation signal")
     check(
-        _counted(tools, {"type": "tool_definition"}),
+        _counted(tools, {"type": "tool_definition"}, at_least_one=True),
         f"{tools_name}: incompatible first-tool signal",
     )
     disabled = named(conversation, disabled_name, "conversation signal")

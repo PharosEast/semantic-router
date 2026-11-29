@@ -123,6 +123,8 @@ def _ordered_fallback_sites(recipe, strong, fast):
                 "overlap": overlap["name"],
                 "fallback": fallback["name"],
                 "bindings": bindings,
+                "editable": True,
+                "requires": "plan-dev --depth-evidence, then a paired probe",
             }
         )
     return result
@@ -177,6 +179,8 @@ def _direct_sites(recipe, strong, fast):
                 "decision": lane["name"],
                 "priority": lane["priority"],
                 "models": [r["model"] for r in refs],
+                "editable": False,
+                "reason": "a direct predicate has no editor; a semantic space is deferred to PR12",
                 "requires": "move one declared confidence predicate; declarations shared by several decisions or consumed through a projection are excluded",
             }
         )
@@ -388,13 +392,15 @@ def add_candidate(path, doc, space, configs, tasks, cards):
                 },
             }
         )
+        if not intervals:
+            # The legacy single-interval field keeps the first protected score.
+            result["protected_score"] = higher
         intervals.append({"lower": lower, "higher": higher, "id": ident})
-        result["protected_score"] = higher
     if not intervals:
         result["reason"] = (
             "need a fast-eligible passing parent call and a higher observed reasoning score to protect"
         )
-    else:
+    elif len(intervals) > 1:
         result["intervals"] = intervals
     return by_trace
 

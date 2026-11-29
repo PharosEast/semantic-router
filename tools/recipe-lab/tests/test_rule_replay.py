@@ -198,3 +198,29 @@ def test_signature_lists_only_changed_rows():
     assert [item["request_id"] for item in diff] == ["r1"]
     assert diff[0]["before"] == "code"
     assert diff[0]["after"] == "fast"
+
+
+def test_signature_counts_a_model_change_on_the_same_decision():
+    changed = copy.deepcopy(RECIPE)
+    changed["decisions"][2]["modelRefs"] = [{"model": "other"}]
+    diff = rule_replay.signature(
+        RECIPE,
+        changed,
+        [
+            row(
+                "r1",
+                signal_values={"systemone:task:code": 0.8},
+                projections=["effort_high"],
+            )
+        ],
+    )
+    assert diff == [
+        {
+            "request_id": "r1",
+            "before": "code",
+            "after": "code",
+            "before_model": "glm",
+            "after_model": "other",
+            "duration_ms": 1000,
+        }
+    ]

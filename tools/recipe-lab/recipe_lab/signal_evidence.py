@@ -80,7 +80,11 @@ def _float_map(record, key):
         return {}
     kept = {}
     for name, score in value.items():
-        if isinstance(name, str) and isinstance(score, (int, float)):
+        if (
+            isinstance(name, str)
+            and isinstance(score, (int, float))
+            and not isinstance(score, bool)
+        ):
             kept[name] = float(score)
     return {name: kept[name] for name in sorted(kept)}
 

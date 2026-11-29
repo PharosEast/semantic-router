@@ -113,14 +113,17 @@ editors as `propose --space`. Expanding an eligible fast window from 1–3 to
 gateway probes. Use `--anchor-entry PUBLIC CONFIG` for a multi-entry anchor.
 
 Recognition follows the configuration's signals, not one lane count. Any
-SystemOne signal that exactly one static decision consumes directly is a depth
-target; signals shared by several decisions or consumed through a projection
-are excluded because moving their predicate would not be the cutoff. A
-first-tool target needs one decision conjunction that requires an offered tool
-and an enabled tool choice (an absent assistant-message guard is allowed), and
-the tool-result handoff is appended above the unique catch-all decision. The
-top level reports `supported` and `unsupported_reasons`, listing each family
-that has no editable target and why.
+SystemOne signal that exactly one static decision consumes directly is
+reported as a depth target; signals shared by several decisions or consumed
+through a projection are excluded because moving their predicate would not be
+the cutoff. An ordered-fallback site is editable through
+`plan-dev --depth-evidence`; a direct predicate is reported with
+`editable: false` because no editor materializes it yet. A first-tool target
+needs one decision conjunction that requires an offered tool and an enabled
+tool choice (an absent assistant-message guard is allowed), and the tool-result
+handoff is appended above the unique catch-all decision. The top level reports
+`supported` and `unsupported_reasons`, listing each edit target that has no
+editable path and why.
 
 Three structural editors extend the same declared-space contract. A
 `recipe-lab-priority-space-v1` edit moves one rule-bearing decision to a free
@@ -132,6 +135,16 @@ hash and lists the allowed classes, which `plan-space` reports as
 `decision_priorities`, `choice_labels` and `projection_boundaries`. Supply one
 to `propose --space` with the matching `--decision-priority`, `--choice-label`
 or `--projection-band` value.
+
+Add `--signal-evidence PACKET` to `plan-space` to count how many recorded
+requests each edit class would re-route. The packet is the deterministic output
+of `signal-evidence`. Decision rank, choice label and first-tool classes are
+replayed against the observed decision and signal values; a row whose parent
+replay disagrees with its recorded decision is reported under
+`parent_mismatches` and excluded from `changed_requests`. Projection boundaries
+are listed without a count because the packet records projection names, not
+the scores a moved boundary needs. Without the flag the inventory is
+unchanged.
 
 ```bash
 python recipe_lab/loop.py --workspace "$WORK" plan-space \

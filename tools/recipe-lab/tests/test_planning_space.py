@@ -601,6 +601,9 @@ class GeneralTemplateTest(unittest.TestCase):
             [(s["signal"], s["shape"]) for s in inventory["semantic_thresholds"]],
             [("correction", "direct_predicate")],
         )
+        [direct] = inventory["semantic_thresholds"]
+        self.assertFalse(direct["editable"])
+        self.assertIn("no editor", direct["reason"])
         self.assertTrue(
             inventory["families"]["trigger"]["late_tool_results"]["parent_compatible"]
         )
@@ -613,6 +616,51 @@ class GeneralTemplateTest(unittest.TestCase):
         self.assertEqual(opening["disabled_signal"], "tool_disabled")
         self.assertIsNone(opening["assistant_signal"])
         self.assertEqual(opening["scope"], "all requests matching this decision")
+
+    def test_direct_semantic_target_alone_is_not_supported(self):
+        doc = parent()
+        recipe = doc["recipes"][0]
+        recipe["signals"] = {
+            "systemone": [
+                {
+                    "name": "confidence",
+                    "question": {"type": "noul"},
+                    "predicate": {"gte": 0.5},
+                }
+            ]
+        }
+        recipe["decisions"] = [
+            {
+                "name": "strong",
+                "priority": 20,
+                "algorithm": {"type": "static"},
+                "modelRefs": [{"model": "a"}],
+                "rules": {
+                    "operator": "AND",
+                    "conditions": [{"type": "systemone", "name": "confidence"}],
+                },
+            },
+            {
+                "name": "default",
+                "priority": 10,
+                "algorithm": {"type": "static"},
+                "modelRefs": [{"model": "c"}],
+            },
+        ]
+        space = build_space(doc, **ARGS)
+        self.assertFalse(space["supported"])
+        self.assertEqual(
+            space["inventory"]["families"]["semantic"]["status"],
+            "no_supported_parent_shape",
+        )
+        [site] = space["inventory"]["semantic_thresholds"]
+        self.assertFalse(site["editable"])
+        reason = next(
+            row["reason"]
+            for row in space["unsupported_reasons"]
+            if row["target"] == "semantic_threshold"
+        )
+        self.assertIn("no editor", reason)
 
     def test_structural_families_enumerate_at_least_two_classes(self):
         doc = balance_like()

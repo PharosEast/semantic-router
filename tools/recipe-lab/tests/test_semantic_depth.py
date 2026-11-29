@@ -86,11 +86,14 @@ def test_unsupported_shapes_fall_back_to_direct_predicate_sites():
         (site,) = threshold_sites(changed, DEPTH_STRONG, DEPTH_FAST)
         assert site["shape"] == "direct_predicate"
         assert site["decision"] == "reasoning" and site["signal"] == "depth"
+        assert site["editable"] is False
+        assert "no editor" in site["reason"]
     # A projection that never consumes the signal does not hide the ordered edit.
     changed = copy.deepcopy(recipe)
     changed["projections"] = [{"name": "x"}]
     (site,) = threshold_sites(changed, DEPTH_STRONG, DEPTH_FAST)
     assert site["shape"] == "ordered_fallback"
+    assert site["editable"] is True
     changed = copy.deepcopy(recipe)
     changed["signals"]["systemone"][0]["predicate"] = {"gte": 1.5}
     assert threshold_sites(changed, DEPTH_STRONG, DEPTH_FAST) == []
@@ -273,6 +276,7 @@ def test_observed_speed_threshold_enrolls_in_native_schedule(lab):
         if s.get("shape") == "ordered_fallback"
     ]
     assert site["signal"] == "depth"
+    assert site["editable"] is True
     assert lab.plan(base)["next"]["action"] == "collect_depth_observations"
     candidate = lab.root / "candidate.yaml"
     plan = lab.plan(base, *args, "--out-candidate", candidate)
@@ -286,6 +290,7 @@ def test_observed_speed_threshold_enrolls_in_native_schedule(lab):
         (0.91, 0.94),
     ]
     assert len({item["id"] for item in intervals}) == len(intervals)
+    assert plan["space"]["depth_evidence"]["protected_score"] == 0.85
     cutoff = yaml.safe_load(candidate.read_bytes())["recipes"][1]["signals"][
         "systemone"
     ][1]["predicate"]["gte"]
@@ -331,6 +336,32 @@ def test_observed_speed_threshold_enrolls_in_native_schedule(lab):
     fixtures.put(evidence, packet)
     with redirect_stderr(io.StringIO()), pytest.raises(SystemExit):
         lab.cli("schedule", "--card", card)
+
+
+def test_single_interval_keeps_the_legacy_depth_report(lab):
+    obs = []
+    base = measurement(lab, obs, "fixed", "task", [0.63, 0.85, 0.44])
+    evidence = lab.root / "single-scores.json"
+    fixtures.put(
+        evidence,
+        {
+            "schema": "recipe-lab-depth-evidence-v1",
+            "signal": "depth",
+            "public_model": "public",
+            "base_config_sha256": digest(lab.config.read_bytes()),
+            "observations": obs,
+        },
+    )
+    plan = lab.plan(base, "--depth-evidence", evidence)
+    depth = plan["space"]["depth_evidence"]
+    assert "intervals" not in depth
+    assert depth["protected_score"] == 0.85
+    ids = [
+        item["id"]
+        for item in plan["space"]["candidates"]
+        if item["kind"] == "semantic_depth"
+    ]
+    assert ids == ["semantic-threshold-depth"]
 
 
 def test_depth_evidence_reports_and_checks_the_routing_input(lab):
@@ -410,6 +441,7 @@ def test_unscored_parent_and_unsupported_shape_never_gain_a_candidate(lab):
     fixtures.put(lab.config, lab.doc)
     sites = lab.inventory()["inventory"]["semantic_thresholds"]
     assert sites and all(s["shape"] == "direct_predicate" for s in sites)
+    assert all(s["editable"] is False for s in sites)
 
 
 def test_graded_scores_protect_retained_reasoning_on_the_speed_parent(lab):

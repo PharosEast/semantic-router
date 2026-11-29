@@ -374,13 +374,16 @@ document; report delivery goes to stderr.
   references. Assignment-bound dev measurements stay withheld until their
   completed `--schedule-card` releases them.
 - `recipe-lab loop plan-space --config C --public-model M --strong S
-  --fast F [--anchor A] [--reference R] [--edit-space FILE]`
+  --fast F [--anchor A] [--reference R] [--edit-space FILE]
+  [--signal-evidence PACKET]`
   Inventory the deployed recipe, provider limits, active routing and the
   supported bounded edits (tool-result window, first-tool model, direct or
   ordered SystemOne depth, decision rank, choice label, projection boundary),
   with candidate/reproducible-reference handoffs. The top level reports
   `supported` and `unsupported_reasons`, so a template with no editable target
-  is not read as "nothing to change".
+  is not read as "nothing to change". `--signal-evidence` replays each editable
+  rank, choice and first-tool class over the recorded requests and reports
+  `changed_requests` with `parent_mismatches`.
 - `recipe-lab loop plan-dev --base ID --fast F [--anchor A] [--prefixes ID]
   [--comparison ID] [--depth-evidence FILE] [--out-candidate C]
   [--probe-receipt R] [--probe-config C]`

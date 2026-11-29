@@ -608,6 +608,7 @@ def _inventory(doc, recipe, cards, public):
     editable_priority = [target for target in priority if target["editable"]]
     editable_choices = [target for target in choices if target["editable"]]
     editable_bands = [target for target in bands if target["editable"]]
+    editable_semantic = [site for site in semantic if site.get("editable")]
     if windows:
         window_reason = None
     elif counters:
@@ -624,8 +625,12 @@ def _inventory(doc, recipe, cards, public):
     )
     semantic_reason = (
         None
-        if semantic
-        else "no systemone signal is directly consumed by exactly one static decision"
+        if editable_semantic
+        else (
+            "no systemone signal is directly consumed by exactly one static decision"
+            if not semantic
+            else "direct SystemOne predicates have no editor; only an ordered-fallback site can be materialized from depth evidence"
+        )
     )
     priority_reason = (
         None
@@ -670,7 +675,7 @@ def _inventory(doc, recipe, cards, public):
         "supported": bool(
             editable_windows
             or first
-            or semantic
+            or editable_semantic
             or editable_priority
             or editable_choices
             or editable_bands
@@ -749,7 +754,7 @@ def _inventory(doc, recipe, cards, public):
                 "source": "recipe.signals.systemone and recipe.projections.mappings",
                 "status": (
                     "editable"
-                    if semantic or editable_choices or editable_bands
+                    if editable_semantic or editable_choices or editable_bands
                     else "no_supported_parent_shape"
                 ),
                 "semantic_threshold": {
@@ -961,6 +966,8 @@ def native_edits(doc, raw_space, *, base_sha, public_model, strong, fast):
     elif space.get("action") == "decision_priority":
         decision = named(recipe["decisions"], space.get("decision"), "decision")
         for priority in space.get("allowed_priorities") or []:
+            if priority == decision.get("priority"):
+                continue
             changed, edit = apply_priority(doc, raw_space, priority=priority, **args)
             candidate = _descriptor(
                 "requires_probe",
@@ -972,6 +979,8 @@ def native_edits(doc, raw_space, *, base_sha, public_model, strong, fast):
     elif space.get("action") == "choice_label":
         decision = named(recipe["decisions"], space.get("decision"), "decision")
         for label in space.get("allowed_labels") or []:
+            if label == space.get("before_label"):
+                continue
             changed, edit = apply_choice(doc, raw_space, label=label, **args)
             candidate = _descriptor(
                 "requires_probe",
@@ -982,6 +991,8 @@ def native_edits(doc, raw_space, *, base_sha, public_model, strong, fast):
             candidates.append((label, changed, edit, candidate))
     elif space.get("action") == "projection_boundary":
         for value in space.get("allowed_values") or []:
+            if value == space.get("before"):
+                continue
             changed, edit = apply_projection(doc, raw_space, value=value, **args)
             candidate = _descriptor(
                 "requires_probe",
