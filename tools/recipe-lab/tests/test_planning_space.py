@@ -426,7 +426,22 @@ def balance_like():
                     "systemone": [
                         {
                             "name": "task",
-                            "question": {"type": "choice", "choices": []},
+                            "question": {
+                                "type": "choice",
+                                "choices": [
+                                    {"key": key}
+                                    for key in (
+                                        "chat",
+                                        "writing",
+                                        "code",
+                                        "stem",
+                                        "facts",
+                                        "analysis",
+                                        "agentic",
+                                        "document",
+                                    )
+                                ],
+                            },
                         },
                         {
                             "name": "difficulty",
@@ -465,7 +480,12 @@ def balance_like():
                             "name": "effort",
                             "source": "effort_score",
                             "method": "threshold_bands",
-                            "outputs": [{"name": "effort_high", "gte": 0.675}],
+                            "outputs": [
+                                {"name": "effort_off", "lt": 0.4},
+                                {"name": "effort_medium", "gte": 0.4, "lt": 0.675},
+                                {"name": "effort_high", "gte": 0.675, "lt": 1.15},
+                                {"name": "effort_max", "gte": 1.15},
+                            ],
                         }
                     ],
                 },
@@ -526,6 +546,17 @@ def balance_like():
                             "on_unknown": "no_match",
                             "conditions": [
                                 {"type": "systemone", "name": "precise_facts"},
+                                {
+                                    "operator": "OR",
+                                    "conditions": [
+                                        {
+                                            "type": "systemone",
+                                            "name": "task",
+                                            "label": label,
+                                        }
+                                        for label in ("facts", "analysis", "writing")
+                                    ],
+                                },
                                 {"type": "projection", "name": "effort_high"},
                             ],
                         },
@@ -558,6 +589,43 @@ class GeneralTemplateTest(unittest.TestCase):
         self.assertEqual(opening["disabled_signal"], "tool_disabled")
         self.assertIsNone(opening["assistant_signal"])
         self.assertEqual(opening["scope"], "all requests matching this decision")
+
+    def test_structural_families_enumerate_at_least_two_classes(self):
+        doc = balance_like()
+        inventory = build_space(doc, **ARGS)["inventory"]
+        priority = inventory["decision_priorities"]
+        self.assertEqual(
+            {target["decision"] for target in priority},
+            {"recovery", "agentic", "facts"},
+        )
+        self.assertTrue(any(len(target["classes"]) >= 2 for target in priority))
+        choices = inventory["choice_labels"]
+        self.assertEqual(
+            {
+                (target["decision"], target["signal"], target["current_label"])
+                for target in choices
+            },
+            {
+                ("agentic", "task", "agentic"),
+                ("facts", "task", "facts"),
+                ("facts", "task", "analysis"),
+                ("facts", "task", "writing"),
+            },
+        )
+        self.assertTrue(all(len(target["classes"]) == 7 for target in choices))
+        bands = inventory["projection_boundaries"]
+        self.assertEqual(
+            [
+                (target["upper_band"], target["lower_band"], target["current"])
+                for target in bands
+            ],
+            [
+                ("effort_off", "effort_medium", 0.4),
+                ("effort_medium", "effort_high", 0.675),
+                ("effort_high", "effort_max", 1.15),
+            ],
+        )
+        self.assertTrue(all(target["classes"] for target in bands))
 
     def test_handoff_appends_above_the_catch_all_without_dropping_existing_rules(self):
         doc = balance_like()
@@ -615,7 +683,10 @@ class GeneralTemplateTest(unittest.TestCase):
                 "late_tool_results",
                 "tool_result_window_upper",
                 "first_tool_model",
+                "decision_priority",
                 "semantic_threshold",
+                "choice_label",
+                "projection_boundary",
             },
         )
         self.assertFalse(space["inventory"]["supported"])

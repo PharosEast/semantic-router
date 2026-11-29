@@ -112,6 +112,17 @@ the tool-result handoff is appended above the unique catch-all decision. The
 top level reports `supported` and `unsupported_reasons`, listing each family
 that has no editable target and why.
 
+Three structural editors extend the same declared-space contract. A
+`recipe-lab-priority-space-v1` edit moves one rule-bearing decision to a free
+integer rank that crosses a neighbour; a `recipe-lab-choice-space-v1` edit
+swaps the one declared choice label a static decision reads; a
+`recipe-lab-projection-space-v1` edit moves a boundary shared by two adjacent
+threshold bands and updates both `lt` and `gte`. Each space pins the parent
+hash and lists the allowed classes, which `plan-space` reports as
+`decision_priorities`, `choice_labels` and `projection_boundaries`. Supply one
+to `propose --space` with the matching `--decision-priority`, `--choice-label`
+or `--projection-band` value.
+
 ```bash
 python recipe_lab/loop.py --workspace "$WORK" plan-space \
   --config "$CONFIG" --public-model "$PUBLIC" --strong "$STRONG" --fast "$FAST" \

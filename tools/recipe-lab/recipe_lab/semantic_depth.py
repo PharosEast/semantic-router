@@ -359,16 +359,21 @@ def add_candidate(path, doc, space, configs, tasks, cards):
         "parent_reasoning_scores": sorted(scores),
     }
     space["depth_evidence"] = result
+    intervals = []
     for lower in sorted(eligible_scores):
         higher = min((s for s in scores if s > lower), default=None)
         if higher is None:
             continue
-        # With only parent grades, probe the smallest observed change first.
+        # With only parent grades, one candidate per observed score interval.
         draft, predicate = propose_threshold(
             doc, space["public_model"], site, [lower], [higher]
         )
         data = yaml.safe_dump(draft, sort_keys=False, allow_unicode=True).encode()
+        # The first interval keeps the historical id and bytes; later
+        # intervals carry their own boundary so ids stay unique.
         ident = "semantic-threshold-" + site["signal"]
+        if intervals:
+            ident += f"-{lower:g}-{higher:g}"
         configs[ident] = data
         space["candidates"].append(
             {
@@ -383,11 +388,14 @@ def add_candidate(path, doc, space, configs, tasks, cards):
                 },
             }
         )
+        intervals.append({"lower": lower, "higher": higher, "id": ident})
         result["protected_score"] = higher
-        return by_trace
-    result["reason"] = (
-        "need a fast-eligible passing parent call and a higher observed reasoning score to protect"
-    )
+    if not intervals:
+        result["reason"] = (
+            "need a fast-eligible passing parent call and a higher observed reasoning score to protect"
+        )
+    else:
+        result["intervals"] = intervals
     return by_trace
 
 

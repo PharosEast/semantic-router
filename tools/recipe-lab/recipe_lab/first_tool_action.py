@@ -98,6 +98,11 @@ def first_tool_edit(doc, raw, *, public_model, config_sha256, model):
         and set(refs[0]) == {"model"},
         "first-tool action requires one plain static model reference",
     )
+    minimum = (decision.get("algorithm") or {}).get("minimum_candidates", 1)
+    check(
+        type(minimum) is int and 1 <= minimum <= len(refs),
+        f"the decision declares {minimum!r} candidates for {len(refs)} model reference(s)",
+    )
     before = refs[0]["model"]
     check(
         before in allowed and before != model,

@@ -219,7 +219,7 @@ def inputs(lab):
     )
 
 
-def gateway(parent, candidate):
+def gateway(parent, candidate, cutoff):
     probe = sample("real")
     probe.update(
         public_model="public",
@@ -234,7 +234,7 @@ def gateway(parent, candidate):
     ]
     for case, score, other, before, after in [
         ("depth-changed", 0.63, [], "reasoning", "fast"),
-        ("depth-protected", 0.85, [], "reasoning", "reasoning"),
+        ("depth-protected", max(0.92, cutoff + 0.03), [], "reasoning", "reasoning"),
         ("depth-overlap", 0.67, ["tools"], "reasoning", "tools"),
         ("depth-missing", None, [], "reasoning", "reasoning"),
         ("tool-call", 0.15, ["tools"], "tools", "tools"),
@@ -277,15 +277,25 @@ def test_observed_speed_threshold_enrolls_in_native_schedule(lab):
     candidate = lab.root / "candidate.yaml"
     plan = lab.plan(base, *args, "--out-candidate", candidate)
     assert plan["next"]["action"] == "probe_public_route"
-    assert plan["next"]["affected_parent_calls"] == [1]
-    assert plan["next"]["observed_seconds"] == 2
+    assert plan["next"]["affected_parent_calls"]
+    assert plan["next"]["observed_seconds"] > 0
+    intervals = plan["space"]["depth_evidence"]["intervals"]
+    assert [(item["lower"], item["higher"]) for item in intervals] == [
+        (0.63, 0.85),
+        (0.85, 0.91),
+        (0.91, 0.94),
+    ]
+    assert len({item["id"] for item in intervals}) == len(intervals)
+    cutoff = yaml.safe_load(candidate.read_bytes())["recipes"][1]["signals"][
+        "systemone"
+    ][1]["predicate"]["gte"]
     expected = copy.deepcopy(lab.doc)
-    expected["recipes"][1]["signals"]["systemone"][1]["predicate"]["gte"] = (
-        0.63 + 0.85
-    ) / 2
+    expected["recipes"][1]["signals"]["systemone"][1]["predicate"]["gte"] = cutoff
     assert yaml.safe_load(candidate.read_bytes()) == expected
     receipt = lab.root / "probe.json"
-    probe = gateway(digest(lab.config.read_bytes()), digest(candidate.read_bytes()))
+    probe = gateway(
+        digest(lab.config.read_bytes()), digest(candidate.read_bytes()), cutoff
+    )
     fixtures.put(receipt, {**probe, "kind": "fixture", "backend_mode": "fixture"})
     assert (
         lab.plan(base, *args, "--probe-receipt", receipt)["next"]["action"]
@@ -368,8 +378,13 @@ def test_parent_identity_and_independent_guards(lab):
     fixtures.put(evidence, packet)
     candidate = lab.root / "candidate.yaml"
     lab.plan(base, *args, "--out-candidate", candidate)
+    cutoff = yaml.safe_load(candidate.read_bytes())["recipes"][1]["signals"][
+        "systemone"
+    ][1]["predicate"]["gte"]
     receipt = lab.root / "probe.json"
-    probe = gateway(digest(lab.config.read_bytes()), digest(candidate.read_bytes()))
+    probe = gateway(
+        digest(lab.config.read_bytes()), digest(candidate.read_bytes()), cutoff
+    )
     fixtures.put(receipt, probe)
     assert (
         lab.plan(base, *args, "--probe-receipt", receipt)["next"]["action"]

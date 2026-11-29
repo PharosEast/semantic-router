@@ -176,6 +176,12 @@ class FirstToolTest(unittest.TestCase):
             ):
                 self.edit(self.doc, {**self.space, **change}, model)
 
+    def test_refuses_a_decision_that_needs_more_candidates_than_it_binds(self):
+        doc = test_loop.get(self.config)
+        doc["recipes"][1]["decisions"][0]["algorithm"]["minimum_candidates"] = 2
+        with self.assertRaisesRegex(ValueError, "candidates"):
+            self.edit(doc, self.space)
+
     def test_router_aliases_and_smaller_declared_window_are_supported(self):
         doc = test_loop.get(self.config)
         backend = doc["providers"]["models"][1]

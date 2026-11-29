@@ -377,9 +377,10 @@ document; report delivery goes to stderr.
   --fast F [--anchor A] [--reference R] [--edit-space FILE]`
   Inventory the deployed recipe, provider limits, active routing and the
   supported bounded edits (tool-result window, first-tool model, direct or
-  ordered SystemOne depth), with candidate/reproducible-reference handoffs.
-  The top level reports `supported` and `unsupported_reasons`, so a template
-  with no editable target is not read as "nothing to change".
+  ordered SystemOne depth, decision rank, choice label, projection boundary),
+  with candidate/reproducible-reference handoffs. The top level reports
+  `supported` and `unsupported_reasons`, so a template with no editable target
+  is not read as "nothing to change".
 - `recipe-lab loop plan-dev --base ID --fast F [--anchor A] [--prefixes ID]
   [--comparison ID] [--depth-evidence FILE] [--out-candidate C]
   [--probe-receipt R] [--probe-config C]`
@@ -389,9 +390,11 @@ document; report delivery goes to stderr.
   `--probe-receipt` verifies fixture/real gateway evidence for the emitted
   candidate; the passing report can enter a `recipe-lab-schedule-v2` card.
 - `recipe-lab loop propose --base ID (--recipe R | --space S
-  [--upper N | --first-tool-model M]) --out C`
+  [--upper N | --first-tool-model M | --decision-priority N |
+  --choice-label KEY | --projection-band VALUE]) --out C`
   Materialize one scoped edit: replace only the target recipe, or apply a
-  pinned edit-space action (window bound or first-tool destination).
+  pinned edit-space action (tool-result window, first-tool destination,
+  decision rank, choice label or projection boundary).
   Sibling recipes, providers and entrypoints are preserved.
 - `recipe-lab loop signature --base ID --prefixes ID --space S --upper N
   --candidate C`

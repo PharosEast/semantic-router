@@ -22,6 +22,7 @@ if __package__:
     from . import schedule as experiment_schedule
     from . import signature as window_signature
     from .casebook import search_cases
+    from .choice_action import apply_choice
     from .dev_screen import screen_dev
     from .first_tool_action import first_tool_edit
     from .headroom import headroom
@@ -40,7 +41,9 @@ if __package__:
         target,
     )
     from .report_delivery import snapshot
-    from .window_action import apply_window, load_space
+    from .priority_action import apply_priority
+    from .projection_action import apply_projection
+    from .window_action import apply_window, load_space, space_mapping
 else:
     import decision_summary
     import improver_eval
@@ -51,6 +54,7 @@ else:
     import signature as window_signature
     import skill_replay
     from casebook import search_cases
+    from choice_action import apply_choice
     from dev_screen import screen_dev
     from first_tool_action import first_tool_edit
     from headroom import headroom
@@ -68,8 +72,10 @@ else:
         require_isolated,
         target,
     )
+    from priority_action import apply_priority
+    from projection_action import apply_projection
     from report_delivery import snapshot
-    from window_action import apply_window, load_space
+    from window_action import apply_window, load_space, space_mapping
 
 
 def record_id(row):
@@ -317,28 +323,41 @@ def propose(ledger, args):
     doc = baseline_config(row)
     original = require_isolated(doc, row["public_model"])
     edit = {}
+    values = {
+        "tool_result_window_upper": args.upper,
+        "first_tool_model": args.first_tool_model,
+        "decision_priority": args.decision_priority,
+        "choice_label": args.choice_label,
+        "projection_boundary": args.projection_band,
+    }
     if args.space is not None:
-        check(
-            args.upper is not None or args.first_tool_model is not None,
-            "--space requires an action value",
-        )
         raw = args.space.read_bytes()
-        if args.first_tool_model is None:
+        declared = space_mapping(raw).get("action")
+        check(declared in values, "unsupported edit space")
+        check(
+            values[declared] is not None,
+            f"--space requires the action value for {declared}",
+        )
+        check(
+            sum(value is not None for value in values.values()) == 1,
+            "--space accepts exactly one action value",
+        )
+        kwargs = {
+            "public_model": row["public_model"],
+            "config_sha256": row["config_sha256"],
+        }
+        if declared == "tool_result_window_upper":
             doc, action = apply_window(
-                doc,
-                load_space(raw),
-                public_model=row["public_model"],
-                config_sha256=row["config_sha256"],
-                upper=args.upper,
+                doc, load_space(raw), upper=values[declared], **kwargs
             )
+        elif declared == "first_tool_model":
+            doc, action = first_tool_edit(doc, raw, model=values[declared], **kwargs)
+        elif declared == "decision_priority":
+            doc, action = apply_priority(doc, raw, priority=values[declared], **kwargs)
+        elif declared == "choice_label":
+            doc, action = apply_choice(doc, raw, label=values[declared], **kwargs)
         else:
-            doc, action = first_tool_edit(
-                doc,
-                raw,
-                public_model=row["public_model"],
-                config_sha256=row["config_sha256"],
-                model=args.first_tool_model,
-            )
+            doc, action = apply_projection(doc, raw, value=values[declared], **kwargs)
         edit = {
             "edit": action,
             "space_sha256": digest(raw),
@@ -346,7 +365,7 @@ def propose(ledger, args):
         }
     else:
         check(
-            args.upper is None and args.first_tool_model is None,
+            all(value is None for value in values.values()),
             "an action value requires --space",
         )
         replacement = yaml.safe_load(args.recipe.read_bytes())
@@ -511,6 +530,17 @@ def main(argv=None, *, prog=None):
     value.add_argument(
         "--first-tool-model",
         help="declared destination for the guarded first tool turn",
+    )
+    value.add_argument(
+        "--decision-priority", type=int, help="new integer rank for the decision"
+    )
+    value.add_argument(
+        "--choice-label", help="declared choice key the decision should read"
+    )
+    value.add_argument(
+        "--projection-band",
+        type=float,
+        help="new shared boundary between two projection bands",
     )
     prop.add_argument("--out", type=Path, required=True)
     comp = subs.add_parser("compare", help="record paired strict/task timing evidence")
