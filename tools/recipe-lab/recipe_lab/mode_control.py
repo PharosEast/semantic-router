@@ -44,6 +44,8 @@ def previous_from_tree(tree, limit=3):
         for study in item["trials"]
     ]
     studies.extend(tree["root"]["unmatched_studies"])
+    for entry in tree["root"].get("ancestry") or []:
+        studies.extend(entry.get("studies") or [])
     counted = sorted(
         (study for study in studies if study["counted"]),
         key=lambda item: item["order"],

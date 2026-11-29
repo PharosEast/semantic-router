@@ -43,6 +43,7 @@ if __package__:
     from .report_delivery import snapshot
     from .priority_action import apply_priority
     from .projection_action import apply_projection
+    from .semantic_space import apply_semantic
     from .window_action import apply_window, load_space, space_mapping
 else:
     import decision_summary
@@ -75,6 +76,7 @@ else:
     from priority_action import apply_priority
     from projection_action import apply_projection
     from report_delivery import snapshot
+    from semantic_space import apply_semantic
     from window_action import apply_window, load_space, space_mapping
 
 
@@ -329,6 +331,7 @@ def propose(ledger, args):
         "decision_priority": args.decision_priority,
         "choice_label": args.choice_label,
         "projection_boundary": args.projection_band,
+        "semantic_cutoff": args.semantic_cutoff,
     }
     if args.space is not None:
         raw = args.space.read_bytes()
@@ -356,6 +359,10 @@ def propose(ledger, args):
             doc, action = apply_priority(doc, raw, priority=values[declared], **kwargs)
         elif declared == "choice_label":
             doc, action = apply_choice(doc, raw, label=values[declared], **kwargs)
+        elif declared == "semantic_cutoff":
+            doc, action = apply_semantic(
+                doc, raw, cutoff=values[declared], **kwargs
+            )
         else:
             doc, action = apply_projection(doc, raw, value=values[declared], **kwargs)
         edit = {
@@ -568,6 +575,11 @@ def main(argv=None, *, prog=None):
         type=float,
         help="new shared boundary between two projection bands",
     )
+    value.add_argument(
+        "--semantic-cutoff",
+        type=float,
+        help="new direct SystemOne confidence cutoff declared by the space",
+    )
     prop.add_argument("--out", type=Path, required=True)
     comp = subs.add_parser("compare", help="record paired strict/task timing evidence")
     comp.add_argument("--baseline", required=True)
@@ -654,7 +666,18 @@ def main(argv=None, *, prog=None):
                     signal_evidence=args.signal_evidence,
                     headroom=args.headroom,
                 )
-                result["memory"] = memory_module.selective(tree)
+                selected = memory_module.selective(tree)
+                result["memory"] = selected
+                extra = search_cases(
+                    sorted(result.get("symptoms") or []),
+                    extra=selected["casebook"],
+                )
+                if extra:
+                    known = {item["id"] for item in result.get("references") or []}
+                    result["references"] = [
+                        *(result.get("references") or []),
+                        *(item for item in extra if item["id"] not in known),
+                    ]
         elif args.cmd == "tree":
             if __package__:
                 from . import search_tree as tree_module

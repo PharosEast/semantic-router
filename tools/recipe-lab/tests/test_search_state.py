@@ -60,7 +60,7 @@ class SearchStateTest(unittest.TestCase):
             json.dumps(
                 {
                     "l0": {"versus_best_fixed": {"joint_seconds_saved": 10}},
-                    "mde": {"estimate_seconds": 2},
+                    "mde": {"estimate_seconds": 2, "independent_tasks": 8},
                 }
             ),
             encoding="utf-8",
@@ -78,6 +78,104 @@ class SearchStateTest(unittest.TestCase):
         self.assertEqual(
             state["features"]["F1"]["value"], round((10 - realized) / 2, 6)
         )
+
+    def test_headroom_needs_eight_common_tasks(self):
+        report = self.f.root / "headroom-small.json"
+        report.write_text(
+            json.dumps(
+                {
+                    "l0": {"versus_best_fixed": {"joint_seconds_saved": 10}},
+                    "mde": {"estimate_seconds": 2, "independent_tasks": 7},
+                }
+            ),
+            encoding="utf-8",
+        )
+        state = self.build(headroom=report)
+        feature = state["features"]["F1"]
+        self.assertIsNone(feature["value"])
+        self.assertIn("7 independent tasks", feature["null_reason"])
+
+    def test_headroom_without_task_count_stays_null(self):
+        report = self.f.root / "headroom-missing.json"
+        report.write_text(
+            json.dumps(
+                {
+                    "l0": {"versus_best_fixed": {"joint_seconds_saved": 10}},
+                    "mde": {"estimate_seconds": 2},
+                }
+            ),
+            encoding="utf-8",
+        )
+        state = self.build(headroom=report)
+        self.assertIsNone(state["features"]["F1"]["value"])
+        self.assertIn("independent_tasks", state["features"]["F1"]["null_reason"])
+
+    def test_ancestry_studies_enter_the_recent_window(self):
+        tree = search_tree.build(self.f.ledger, self.f.base, fast="B")
+        tree["root"]["ancestry"] = [
+            {
+                "node_id": "root:old",
+                "record_id": "old",
+                "config_sha256": "f" * 64,
+                "studies": [
+                    {
+                        "study": "s-old-drop",
+                        "order": -2,
+                        "counted": True,
+                        "decision": "drop",
+                        "reward": -1.0,
+                        "reflection": {"observed_change": {"spent_episodes": 1, "invalid_attempts": 0}},
+                    },
+                    {
+                        "study": "s-old-advance",
+                        "order": -1,
+                        "counted": True,
+                        "decision": "advance",
+                        "reward": 1.0,
+                        "reflection": {"observed_change": {"spent_episodes": 1, "invalid_attempts": 0}},
+                    },
+                ],
+                "stats": {},
+            }
+        ]
+        state = search_state.build(tree)
+        self.assertEqual(state["features"]["F5"]["value"], 0.5)
+        self.assertEqual(state["features"]["F3"]["value"]["mean_reward"], 0.0)
+
+    def test_unscored_study_never_breaks_the_reward_trend(self):
+        tree = search_tree.build(self.f.ledger, self.f.base, fast="B")
+        tree["root"]["unmatched_studies"] = [
+            {
+                "study": "bad",
+                "order": -1,
+                "counted": True,
+                "decision": "drop",
+                "reward": None,
+                "reflection": {"observed_change": {}},
+            },
+            {
+                "study": "good",
+                "order": 0,
+                "counted": True,
+                "decision": "advance",
+                "reward": 1.0,
+                "reflection": {"observed_change": {}},
+            },
+        ]
+        state = search_state.build(tree)
+        self.assertIsNone(state["features"]["F3"]["value"])
+        tree["root"]["unmatched_studies"].append(
+            {
+                "study": "flat",
+                "order": 1,
+                "counted": True,
+                "decision": "revise",
+                "reward": 0.0,
+                "reflection": {"observed_change": {}},
+            }
+        )
+        state = search_state.build(tree)
+        self.assertEqual(state["features"]["F3"]["value"]["mean_reward"], 0.5)
 
     def test_defer_ratio_ignores_budget_and_unrelated_defers(self):
         recent = [

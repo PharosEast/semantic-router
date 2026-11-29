@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import yaml
 
 if __package__:
+    from . import mode_control, semantic_space
     from .loop_evidence import check, digest, fit_status, require_isolated, target
     from .planning_replay import replay_task
     from .planning_space import (
@@ -19,6 +20,8 @@ if __package__:
     from .semantic_depth import add_candidate
     from .signature import prefix_receipts
 else:
+    import mode_control
+    import semantic_space
     from loop_evidence import check, digest, fit_status, require_isolated, target
     from planning_replay import replay_task
     from planning_space import (
@@ -247,8 +250,11 @@ def reference_candidate(
 
 def inventory_for(doc, source_sha, public, strong, args):
     fast = args.fast
-    space = build_space(doc, public_model=public, strong=strong, fast=fast)
     packet = getattr(args, "signal_evidence", None)
+    scores = semantic_space.read_scores(packet) if packet else None
+    space = build_space(
+        doc, public_model=public, strong=strong, fast=fast, semantic_scores=scores
+    )
     if packet:
         if __package__:
             from .exposure import annotate
@@ -1177,6 +1183,7 @@ def run(ledger, args):
         space, tasks, cards, feedback, depth_observations
     )
     step = next_probe(choices, evidence, space, feedback)
+    step = {**step, "mode": mode_control.ACTION_MODES.get(step["action"], "EXPLOIT")}
     proposal = step
     if args.probe_receipt:
         check(
@@ -1192,6 +1199,7 @@ def run(ledger, args):
             configs[step["candidate"]],
             args.probe_config,
         )
+        step = {**step, "mode": mode_control.ACTION_MODES.get(step["action"], "EXPLOIT")}
     if args.out_candidate:
         check(
             proposal["action"] in ("probe_public_route", "compare_gateway_decisions")

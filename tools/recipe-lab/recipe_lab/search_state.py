@@ -55,6 +55,8 @@ def _studies(tree):
         for study in item["trials"]
     ]
     rows.extend(tree["root"]["unmatched_studies"])
+    for entry in tree["root"].get("ancestry") or []:
+        rows.extend(entry.get("studies") or [])
     return sorted(rows, key=lambda item: item["order"])
 
 
@@ -73,6 +75,21 @@ def _f1(tree, headroom):
     report = json.loads(Path(headroom).read_bytes())
     l0 = report.get("l0") or {}
     mde = report.get("mde") or {}
+    independent = mde.get("independent_tasks")
+    if not isinstance(independent, int) or isinstance(independent, bool):
+        return _feature(
+            None,
+            "high -> continue",
+            [],
+            "headroom report lacks mde.independent_tasks",
+        )
+    if independent < 8:
+        return _feature(
+            None,
+            "high -> continue",
+            [],
+            f"headroom MDE has {independent} independent tasks; at least 8 are required",
+        )
     oracle = (l0.get("versus_best_fixed") or {}).get("joint_seconds_saved")
     estimate = mde.get("estimate_seconds")
     if not isinstance(oracle, (int, float)) or not isinstance(estimate, (int, float)):
@@ -92,19 +109,29 @@ def _f1(tree, headroom):
     return _feature(
         round(remaining / float(estimate), 6),
         "high -> continue",
-        ["headroom.l0", "headroom.mde", *[study["study"] for study in _studies(tree)]],
+        [
+            "activity_start",
+            "headroom.l0",
+            "headroom.mde",
+            f"headroom.mde.independent_tasks={independent}",
+            *[study["study"] for study in _studies(tree)],
+        ],
     )
 
 
 def build(tree, *, window=WINDOW, headroom=None):
     """Compute F1-F7 from the tree; every missing input stays null, never zero."""
     rows = _studies(tree)
-    counted = [study for study in rows if study["counted"]]
+    scored = [
+        study for study in rows if study["counted"] and study["reward"] is not None
+    ]
     recent = rows[-window:]
-    recent_counted = counted[-window:]
+    recent_scored = scored[-window:]
     classes = _classes(tree)
 
-    exposed = [item for item in classes if item["changed_requests"] is not None]
+    exposed = [
+        item for item in classes if (item.get("changed_requests") or 0) > 0
+    ]
     if exposed:
         untried = [item for item in exposed if item["n"] == 0]
         f2 = _feature(
@@ -117,21 +144,21 @@ def build(tree, *, window=WINDOW, headroom=None):
             None,
             "high -> explore",
             [],
-            "no signal-evidence exposure for any class",
+            "no class has non-zero signal-evidence exposure",
         )
 
-    if len(recent_counted) < 2:
+    if len(recent_scored) < 2:
         f3 = _feature(
             None,
             "high -> exploit",
-            [study["study"] for study in recent_counted],
+            [study["study"] for study in recent_scored],
             "fewer than two scored studies in the window",
         )
     else:
-        rewards = [study["reward"] for study in recent_counted]
-        gap = len(recent_counted)
+        rewards = [study["reward"] for study in recent_scored]
+        gap = len(recent_scored)
         for index, reward in enumerate(reversed(rewards)):
-            if reward is not None and reward > 0:
+            if reward > 0:
                 gap = index
                 break
         f3 = _feature(
@@ -140,7 +167,7 @@ def build(tree, *, window=WINDOW, headroom=None):
                 "studies_since_positive": gap,
             },
             "high -> exploit",
-            [study["study"] for study in recent_counted],
+            [study["study"] for study in recent_scored],
         )
 
     def ratio(status, label):
@@ -187,7 +214,8 @@ def build(tree, *, window=WINDOW, headroom=None):
                 None,
                 "high -> add development tasks",
                 [],
-                "exposure seconds are not recorded yet",
+                "exposure concentration is a pre-activity check, "
+                "not derivable from the tree bundle",
             ),
             "F7": f7,
         },
