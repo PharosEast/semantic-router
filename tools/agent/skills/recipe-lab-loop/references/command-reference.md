@@ -376,8 +376,10 @@ document; report delivery goes to stderr.
 - `recipe-lab loop plan-space --config C --public-model M --strong S
   --fast F [--anchor A] [--reference R] [--edit-space FILE]`
   Inventory the deployed recipe, provider limits, active routing and the
-  supported bounded edits (tool-result window, first-tool model, SystemOne
-  depth), with candidate/reproducible-reference handoffs.
+  supported bounded edits (tool-result window, first-tool model, direct or
+  ordered SystemOne depth), with candidate/reproducible-reference handoffs.
+  The top level reports `supported` and `unsupported_reasons`, so a template
+  with no editable target is not read as "nothing to change".
 - `recipe-lab loop plan-dev --base ID --fast F [--anchor A] [--prefixes ID]
   [--comparison ID] [--depth-evidence FILE] [--out-candidate C]
   [--probe-receipt R] [--probe-config C]`
@@ -417,6 +419,14 @@ document; report delivery goes to stderr.
   [--disposition keep-baseline|advance-to-holdout] [--reason R]
   [--schedule-card CARD]`
   Record the paired strict/task-timing comparison (as in the paired slice).
+
+- `recipe-lab signal-evidence --records REPLAYS.jsonl --output PACKET.json`
+  (or `--management-url URL`) normalizes router replay records into one
+  deterministic `recipe-lab-signal-evidence-v1` packet: per request the
+  matched decision, the selected model, the duration, the published
+  `systemone:<question>[:<label>]` values and projection scores. Records that
+  did not carry those facts are counted under `coverage.excluded` with a
+  reason, never read as observed values.
 
 ## Notes
 
