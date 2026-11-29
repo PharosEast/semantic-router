@@ -30,6 +30,33 @@ ACTION_MODES = {
 }
 
 
+def previous_from_tree(tree, limit=3):
+    """Approximate the recent mode history from scored studies.
+
+    The ledger does not persist the old mode, so a non-positive study is read
+    as exploration/exploitation without a gain. This is only used to feed the
+    conservative brake; it never changes the current feature values.
+    """
+    studies = [
+        study
+        for family in tree["root"]["families"]
+        for item in family["classes"]
+        for study in item["trials"]
+    ]
+    studies.extend(tree["root"]["unmatched_studies"])
+    counted = sorted(
+        (study for study in studies if study["counted"]),
+        key=lambda item: item["order"],
+    )[-limit:]
+    return [
+        {
+            "mode": "EXPLOIT" if (study["reward"] or 0) > 0 else "EXPLORE",
+            "reward": study["reward"] or 0,
+        }
+        for study in counted
+    ]
+
+
 def _value(state, key):
     return (state["features"].get(key) or {}).get("value")
 

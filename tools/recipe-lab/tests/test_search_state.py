@@ -79,6 +79,37 @@ class SearchStateTest(unittest.TestCase):
             state["features"]["F1"]["value"], round((10 - realized) / 2, 6)
         )
 
+    def test_defer_ratio_ignores_budget_and_unrelated_defers(self):
+        recent = [
+            {
+                "study": "a",
+                "decision": "defer",
+                "reflection": {
+                    "outcome": {"reason": "opposite paired quality outcomes at equal pass counts"}
+                },
+            },
+            {
+                "study": "b",
+                "decision": "defer",
+                "reflection": {
+                    "outcome": {"reason": "episode budget exhausted before complete pairs"}
+                },
+            },
+        ]
+        feature = search_state.defer_ratio(recent)
+        self.assertEqual(feature["value"], 0.5)
+        self.assertEqual(feature["basis"], ["a"])
+
+    def test_previous_modes_feed_the_brake(self):
+        self.complete()
+        tree = search_tree.build(
+            self.f.ledger, self.f.base, fast="B", cards=[self.f.card]
+        )
+        self.assertEqual(
+            mode_control.previous_from_tree(tree),
+            [{"mode": "EXPLOIT", "reward": 1.0}],
+        )
+
     def test_mode_priority_and_brakes(self):
         def state(**values):
             return {"features": {key: {"value": value} for key, value in values.items()}}

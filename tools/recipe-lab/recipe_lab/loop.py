@@ -684,7 +684,9 @@ def main(argv=None, *, prog=None):
                 headroom=args.headroom,
             )
             result = search_state.build(tree, headroom=args.headroom)
-            result["mode"] = mode_control.diagnose(result)
+            result["mode"] = mode_control.diagnose(
+                result, mode_control.previous_from_tree(tree)
+            )
         elif args.cmd in ("plan-space", "plan-dev"):
             result = planner.run(ledger, args)
         elif args.cmd == "search-freeze":

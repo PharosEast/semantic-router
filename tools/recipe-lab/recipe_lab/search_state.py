@@ -9,6 +9,30 @@ from pathlib import Path
 
 SCHEMA = "recipe-lab-search-state-v1"
 WINDOW = 6
+# Design F4 counts measurement failures, not every deferred study.
+MEASUREMENT_DEFERRALS = (
+    "opposite paired quality outcomes",
+    "the fresh guard baseline did not reproduce",
+)
+
+
+def defer_ratio(recent):
+    """Share of recent studies deferred for a measurement reason."""
+    if not recent:
+        return _feature(None, "high -> measure", [], "no completed studies in the window")
+    hits = [
+        study
+        for study in recent
+        if study["decision"] == "defer"
+        and ((study["reflection"].get("outcome") or {}).get("reason") or "").startswith(
+            MEASUREMENT_DEFERRALS
+        )
+    ]
+    return _feature(
+        round(len(hits) / len(recent), 6),
+        "high -> measure",
+        [study["study"] for study in hits],
+    )
 
 
 def _sha(value):
@@ -129,7 +153,7 @@ def build(tree, *, window=WINDOW, headroom=None):
             [study["study"] for study in hits],
         )
 
-    f4 = ratio("defer", "high -> measure")
+    f4 = defer_ratio(recent)
     f5 = ratio("drop", "high -> explore")
     episodes = sum(
         ((study["reflection"].get("observed_change") or {}).get("spent_episodes") or 0)

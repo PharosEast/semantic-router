@@ -370,6 +370,7 @@ def _study(summary):
         "candidate_sha256": summary["candidate_sha256"],
         "reflection": {
             "predicted_change": summary["prediction"],
+            "hypotheses": summary["hypotheses"],
             "observed_change": {
                 "spent_episodes": cost.get("spent_episodes"),
                 "invalid_attempts": cost.get("invalid_attempts"),
@@ -377,6 +378,7 @@ def _study(summary):
             },
             "outcome": {"decision": status, "reason": summary.get("reason")},
             "explanation_class": _explanation(summary),
+            "rules_out": None,
             "reopen_if": summary.get("reopen_when"),
         },
     }
