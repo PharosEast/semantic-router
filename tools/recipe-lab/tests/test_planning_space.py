@@ -300,6 +300,30 @@ class PlanningSpaceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             native_edits(doc, json.dumps(spec).encode(), base_sha="a" * 64, **ARGS)
 
+    def test_generation_and_reliability_are_attributed_from_receipts(self):
+        space = build_space(parent(), **ARGS)
+        families = space["inventory"]["families"]
+        for name in ("generation", "reliability"):
+            self.assertEqual(families[name]["status"], "attributed_from_receipts")
+            self.assertTrue(families[name]["read_by"].startswith("measurements[]"))
+        evidence = (
+            families["generation"]["evidence"] + families["reliability"]["evidence"]
+        )
+        self.assertEqual(
+            sorted(evidence),
+            [
+                "completed",
+                "effective_max_tokens",
+                "explicit_override",
+                "reasoning_effort",
+                "ttfb_ms",
+            ],
+        )
+        self.assertNotIn(
+            {"generation", "reliability"},
+            {row["family"] for row in space["unsupported_reasons"]},
+        )
+
     def test_declared_window_domain_scored_only_on_newly_affected_calls(self):
         doc = render_handoff(parent(), **ARGS, threshold=1)
         r = doc["recipes"][0]

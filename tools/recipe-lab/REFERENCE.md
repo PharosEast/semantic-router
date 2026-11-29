@@ -58,6 +58,16 @@ identifies the affected records under `excluded_measurements` and omits their
 comparisons. A recovered request error or the task author's deadline can still
 produce a valid measurement.
 
+A dispatch receipt may also record `params` (the request body) and
+`wire_fields` (the keys that reached the wire); a response receipt may record
+`finish`, `usage` and `ttfb_ms`. `record` reports these optional fields under
+`generation` (explicit output reservation, reasoning effort and whether the
+caller overrode a setting) and `reliability` (completed streams, `length`
+truncation, content filtering and first-byte timing). A receipt without them
+stays readable: the affected count is reported as unavailable and the value as
+`null`, never inferred. `plan-space` reports both families as
+`attributed_from_receipts` and names the fields it reads.
+
 If the frozen task packet declares `split`, import uses that allocation.
 An explicit `--split` must agree. For older packets without this field, pass
 `--split holdout` for sealed evaluation data. The historical default is
