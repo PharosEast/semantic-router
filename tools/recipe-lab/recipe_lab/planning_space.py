@@ -1,4 +1,4 @@
-"""Describe the knobs on one deployed recipe and derive a guarded count handoff."""
+﻿"""Describe the knobs on one deployed recipe and derive a guarded count handoff."""
 
 import re
 
@@ -9,9 +9,12 @@ if __package__:
     from .semantic_depth import threshold_sites
     from .window_action import (
         apply_window,
+        guard_leaves,
         load_space,
         named,
+        reference_count,
         space_mapping,
+        threshold,
         window_bounds,
     )
 else:
@@ -21,9 +24,12 @@ else:
     from semantic_depth import threshold_sites
     from window_action import (
         apply_window,
+        guard_leaves,
         load_space,
         named,
+        reference_count,
         space_mapping,
+        threshold,
         window_bounds,
     )
 
@@ -47,6 +53,29 @@ def _refs(lane):
 
 def _guarded(recipe):
     return recipe.get("candidate_requirements") == REQUIREMENTS
+
+
+def _static(lane):
+    return (lane.get("algorithm") or {}).get("type") == "static"
+
+
+def _plain_models(lane):
+    refs = lane.get("modelRefs")
+    if not isinstance(refs, list) or not refs:
+        return None
+    if any(
+        not isinstance(r, dict)
+        or set(r) != {"model"}
+        or not isinstance(r["model"], str)
+        for r in refs
+    ):
+        return None
+    return [r["model"] for r in refs]
+
+
+def _is_catch_all(lane):
+    rules = lane.get("rules")
+    return not rules or not rules.get("conditions")
 
 
 def _count_predicate(recipe, lane):
@@ -132,7 +161,7 @@ def _routing_shape(recipe, strong, fast, *, historical):
         return _descriptor(
             "requires_probe", "requires priority routing and static model bindings"
         )
-    catchall = [d for d in lanes if not d.get("rules")]
+    catchall = [d for d in lanes if _is_catch_all(d)]
     if len(catchall) != 1 or _refs(catchall[0]) != [strong]:
         return _descriptor(
             "requires_probe", "strong singleton catch-all not established"
@@ -186,49 +215,123 @@ def extract_reference(doc, *, public_model, strong, fast):
     return result
 
 
+HANDOFF_DECISION = "lab_late_fast"
+HANDOFF_SIGNAL = "lab_late_tool_results"
+HANDOFF_ADAPTATIONS = {"adaptation": {"candidate_set": "decision"}}
+HANDOFF_PLUGINS = {"request_params"}
+LANE_FIELDS = {
+    "name",
+    "description",
+    "priority",
+    "algorithm",
+    "modelRefs",
+    "rules",
+    "adaptations",
+    "reliability",
+    "plugins",
+}
+
+
+def _signal_names(recipe):
+    signals = recipe.get("signals")
+    if not isinstance(signals, dict):
+        return set()
+    return {
+        row.get("name")
+        for rows in signals.values()
+        if isinstance(rows, list)
+        for row in rows
+        if isinstance(row, dict)
+    }
+
+
+def _handoff_priority(recipe):
+    """The first free integer directly above the unique catch-all decision."""
+    lanes = recipe.get("decisions", [])
+    catch_all = [lane for lane in lanes if _is_catch_all(lane)]
+    if len(catch_all) != 1:
+        return None
+    base = catch_all[0]
+    priority = base.get("priority")
+    if type(priority) is not int or not 0 <= priority < 2**31 - 1:
+        return None
+    if any(
+        type(lane.get("priority")) is not int or lane["priority"] < priority
+        for lane in lanes
+    ):
+        return None
+    used = {lane["priority"] for lane in lanes}
+    higher = min((p for p in used if p > priority), default=2**31 - 1)
+    slot = priority + 1
+    while slot < higher and slot in used:
+        slot += 1
+    return slot if slot < higher else None
+
+
 def _render_blocker(recipe, cards):
     if not _guarded(recipe):
         return "requires declared capabilities and known context limits"
-    if (
-        set(recipe)
-        - {
-            "name",
-            "description",
-            "strategy",
-            "candidate_requirements",
-            "signals",
-            "decisions",
-        }
-        or recipe.get("signals")
-        or len(recipe.get("decisions", [])) != 1
-    ):
-        return "automatic handoff insertion requires an isolated fixed parent with no active signals"
-    strong = cards["strong"]["name"]
-    lane = recipe["decisions"][0]
-    allowed_fields = {
+    if set(recipe) - {
         "name",
         "description",
-        "priority",
-        "algorithm",
-        "modelRefs",
-        "rules",
-        "adaptations",
-        "reliability",
-    }
+        "strategy",
+        "candidate_requirements",
+        "signals",
+        "projections",
+        "decisions",
+    }:
+        return "the parent recipe carries controls outside signals, projections and decisions"
+    signals = recipe.get("signals")
+    if signals is not None and (
+        not isinstance(signals, dict)
+        or not isinstance(signals.get("conversation", []), list)
+    ):
+        return "the parent signals must be a mapping of signal families"
+    lanes = recipe.get("decisions", [])
+    names = [lane.get("name") for lane in lanes]
+    priorities = [lane.get("priority") for lane in lanes]
     if (
         recipe.get("strategy") != "priority"
-        or set(lane) - allowed_fields
-        or lane.get("rules")
-        or lane.get("algorithm") != {"type": "static"}
-        or lane.get("modelRefs") != [{"model": strong}]
-        or type(lane.get("priority", 0)) is not int
-        or not 0 <= lane.get("priority", 0) < 2**31 - 1
-        or lane.get("adaptations")
-        not in (None, {"adaptation": {"candidate_set": "decision"}})
+        or not lanes
+        or len(set(names)) != len(lanes)
+        or any(type(p) is not int for p in priorities)
+        or len(set(priorities)) != len(lanes)
     ):
+        return "requires unique decision names and integer priorities under priority routing"
+    catch_all = [lane for lane in lanes if _is_catch_all(lane)]
+    if len(catch_all) != 1:
+        return "expected exactly one rule-less catch-all decision"
+    base = catch_all[0]
+    models = _plain_models(base)
+    if models is None or not set(models) <= {
+        cards["strong"]["name"],
+        cards["fast"]["name"],
+    }:
+        return "the catch-all must bind non-empty plain references to the planning pair"
+    algorithm = base.get("algorithm") or {}
+    minimum = algorithm.get("minimum_candidates", 1)
+    if (
+        algorithm.get("type") != "static"
+        or set(algorithm) - {"type", "minimum_candidates"}
+        or type(minimum) is not int
+        or not 1 <= minimum <= len(models)
+    ):
+        return "the catch-all must use a guarded static algorithm"
+    if set(base) - LANE_FIELDS:
         return "existing decision has behavior outside the guarded static handoff edit"
-    if lane["name"] == "lab_late_fast":
+    if base.get("adaptations") not in (None, HANDOFF_ADAPTATIONS):
+        return "the catch-all carries adaptations outside the guarded handoff edit"
+    if any(
+        not isinstance(p, dict) or p.get("type") not in HANDOFF_PLUGINS
+        for p in base.get("plugins") or []
+    ):
+        return "the catch-all carries plugins outside request parameters"
+    if HANDOFF_DECISION in set(names):
         return "generated decision name already exists"
+    if HANDOFF_SIGNAL in _signal_names(recipe):
+        return "generated signal name already exists"
+    if _handoff_priority(recipe) is None:
+        return "no free priority slot directly above the catch-all"
     return _tool_capability_blocker(cards)
 
 
@@ -252,7 +355,7 @@ def _tool_capability_blocker(cards):
 
 
 def render_handoff(doc, *, public_model, strong, fast, threshold):
-    """Render a single >= tool-results action against the target parent's controls."""
+    """Insert one >= tool-results action above the existing catch-all decision."""
     check(
         type(threshold) is int and 0 < threshold < 2**53,
         "invalid tool-result threshold",
@@ -260,28 +363,34 @@ def render_handoff(doc, *, public_model, strong, fast, threshold):
     recipe = require_isolated(doc, public_model)
     blocker = _render_blocker(recipe, _model_cards(doc, strong, fast))
     check(blocker is None, blocker or "")
-    base = recipe["decisions"][0]
+    signals = recipe.get("signals") or {}
+    lanes = list(recipe["decisions"])
+    base = next(lane for lane in lanes if _is_catch_all(lane))
     signal = {
-        "name": "lab_late_tool_results",
+        "name": HANDOFF_SIGNAL,
         "feature": {"type": "count", "source": {"type": "assistant_tool_cycle"}},
         "predicate": {"gte": threshold},
     }
     branch = {
         **base,
-        "name": "lab_late_fast",
+        "name": HANDOFF_DECISION,
         "description": "Prefer the fast model after the declared tool-result count.",
-        "priority": base.get("priority", 0) + 1,
+        "priority": _handoff_priority(recipe),
         "rules": {
             "operator": "AND",
             "on_unknown": "no_match",
-            "conditions": [{"type": "conversation", "name": signal["name"]}],
+            "conditions": [{"type": "conversation", "name": HANDOFF_SIGNAL}],
         },
         "modelRefs": [{"model": fast}, {"model": strong}],
     }
+    index = lanes.index(base)
     changed = {
         **recipe,
-        "signals": {"conversation": [signal]},
-        "decisions": [branch, base],
+        "signals": {
+            **signals,
+            "conversation": [*(signals.get("conversation") or []), signal],
+        },
+        "decisions": [*lanes[:index], branch, *lanes[index:]],
     }
     return {**doc, "recipes": [changed if r is recipe else r for r in doc["recipes"]]}
 
@@ -295,78 +404,118 @@ def _dependencies(rule):
 
 
 def _existing_edits(doc, recipe, cards, public):
-    """Use the native editors' shape validators on the actual signal references."""
-    windows, first = [], []
-    signals = recipe.get("signals", {}).get("conversation", [])
-    sources = {s["name"]: s.get("feature", {}).get("source", {}) for s in signals}
+    """Recognize editable guards by declared signal type, not by one lane shape."""
+    windows, first, seen = [], [], set()
+    declared = recipe.get("signals")
+    signals = (
+        declared.get("conversation") if isinstance(declared, dict) else None
+    ) or []
+    sources = {
+        s["name"]: s.get("feature", {}).get("source", {})
+        for s in signals
+        if isinstance(s, dict) and "name" in s
+    }
+    counters = sorted(
+        name
+        for name, source in sources.items()
+        if source == {"type": "assistant_tool_cycle"}
+    )
+    bindings = [c["name"] for c in cards.values()]
+    pair = set(bindings)
     for lane in recipe.get("decisions", []):
         rules = lane.get("rules") or {}
-        if rules.get("operator") != "AND":
-            continue
-        positives, negatives = [], []
-        for node in rules.get("conditions", []):
-            if node.get("type") == "conversation":
-                positives.append(node["name"])
-            elif node.get("operator") == "NOT" and len(node.get("conditions", [])) == 1:
-                leaf = node["conditions"][0]
-                if leaf.get("type") == "conversation":
-                    negatives.append(leaf["name"])
         where = {
             "public_model": public,
             "recipe": recipe["name"],
             "decision": lane["name"],
         }
-        for lo in positives:
-            for hi in negatives:
-                if not all(
-                    sources.get(k) == {"type": "assistant_tool_cycle"} for k in (lo, hi)
-                ):
-                    continue
-                fields = {**where, "lower_signal": lo, "upper_signal": hi}
-                try:
-                    lower, upper = window_bounds(doc, fields)
-                except ValueError:
-                    continue
-                windows.append(
-                    {**fields, "current_lower": lower, "current_upper": upper}
-                )
+        for positives, negatives in guard_leaves(rules):
+            for lo in positives:
+                for hi in negatives:
+                    if not all(
+                        sources.get(k) == {"type": "assistant_tool_cycle"}
+                        for k in (lo, hi)
+                    ):
+                        continue
+                    key = (lane["name"], lo, hi)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    fields = {**where, "lower_signal": lo, "upper_signal": hi}
+                    try:
+                        lower, upper = window_bounds(doc, fields)
+                        windows.append(
+                            {
+                                **fields,
+                                "current_lower": lower,
+                                "current_upper": upper,
+                                "editable": True,
+                            }
+                        )
+                        continue
+                    except ValueError:
+                        pass
+                    try:
+                        lower = threshold(named(signals, lo, "conversation signal"))
+                        upper = threshold(named(signals, hi, "conversation signal")) - 1
+                    except ValueError:
+                        continue
+                    if lower > upper or reference_count(recipe, hi) != 1:
+                        continue
+                    windows.append(
+                        {
+                            **fields,
+                            "current_lower": lower,
+                            "current_upper": upper,
+                            "editable": False,
+                            "reason": "the window is nested; the editor requires it to be the decision's top-level conjunction",
+                        }
+                    )
+        models = _plain_models(lane)
         if (
             not _guarded(recipe)
             or _tool_capability_blocker(cards)
-            or len(positives) != 1
-            or len(negatives) != 2
-            or lane.get("algorithm") != {"type": "static"}
+            or not _static(lane)
+            or models is None
+            or len(models) != 1
+            or models[0] not in pair
         ):
             continue
-        offered = positives[0]
-        disabled = [
-            n for n in negatives if sources.get(n) == {"type": "tool_choice_none"}
-        ]
-        assistant = [
-            n
-            for n in negatives
-            if sources.get(n) == {"type": "message", "role": "assistant"}
-        ]
-        if len(disabled) != 1 or len(assistant) != 1:
-            continue
-        bindings = [c["name"] for c in cards.values()]
-        refs = lane.get("modelRefs", [])
-        if not any(refs == [{"model": backend}] for backend in bindings):
-            continue
-        fields = {
-            **where,
-            "tools_signal": offered,
-            "disabled_signal": disabled[0],
-            "assistant_signal": assistant[0],
-        }
-        try:
-            verify_guards(recipe, lane, fields)
-        except ValueError:
-            continue
-        first.append(
-            {**fields, "current_model": refs[0]["model"], "allowed_models": bindings}
-        )
-    return windows, first
+        for positives, negatives in guard_leaves(rules):
+            offered = [
+                n for n in positives if sources.get(n) == {"type": "tool_definition"}
+            ]
+            disabled = [
+                n for n in negatives if sources.get(n) == {"type": "tool_choice_none"}
+            ]
+            assistant = [
+                n
+                for n in negatives
+                if sources.get(n) == {"type": "message", "role": "assistant"}
+            ]
+            if len(offered) != 1 or len(disabled) != 1 or len(assistant) > 1:
+                continue
+            fields = {
+                **where,
+                "tools_signal": offered[0],
+                "disabled_signal": disabled[0],
+                "assistant_signal": assistant[0] if assistant else None,
+            }
+            try:
+                verify_guards(recipe, lane, fields)
+            except ValueError:
+                continue
+            first.append(
+                {
+                    **fields,
+                    "current_model": models[0],
+                    "allowed_models": bindings,
+                    "editable": True,
+                    "scope": "all requests matching this decision",
+                }
+            )
+            break
+    return {"windows": windows, "first": first, "counters": counters}
 
 
 def _inventory(doc, recipe, cards, public):
@@ -442,13 +591,54 @@ def _inventory(doc, recipe, cards, public):
                 },
             }
         )
-    windows, first = _existing_edits(doc, recipe, cards, public)
+    edits = _existing_edits(doc, recipe, cards, public)
+    windows, first, counters = edits["windows"], edits["first"], edits["counters"]
     blocker = _render_blocker(recipe, cards)
     semantic = threshold_sites(recipe, cards["strong"]["name"], cards["fast"]["name"])
+    editable_windows = [target for target in windows if target["editable"]]
+    if windows:
+        window_reason = None
+    elif counters:
+        window_reason = (
+            "assistant_tool_cycle count signals exist but no decision conjoins a "
+            "lower bound with its negated upper bound"
+        )
+    else:
+        window_reason = "this recipe declares no assistant_tool_cycle count signal"
+    first_reason = (
+        None
+        if first
+        else "no static single-model decision conjoins an offered-tool guard with an enabled tool-choice guard"
+    )
+    semantic_reason = (
+        None
+        if semantic
+        else "no systemone signal is directly consumed by exactly one static decision"
+    )
+    unsupported = [
+        {"family": family, "target": name, "reason": reason}
+        for family, name, reason in (
+            ("trigger", "late_tool_results", blocker),
+            ("trigger", "tool_result_window_upper", window_reason),
+            ("binding", "first_tool_model", first_reason),
+            ("semantic", "semantic_threshold", semantic_reason),
+        )
+        if reason
+    ]
+    if counters and windows and not editable_windows:
+        unsupported.append(
+            {
+                "family": "trigger",
+                "target": "tool_result_window_upper",
+                "reason": "count windows are nested inside another rule; the editor requires a decision-level conjunction",
+            }
+        )
     return {
         "public_model": public,
         "recipe": recipe["name"],
         "strategy": recipe.get("strategy"),
+        "supported": bool(editable_windows or first or semantic or blocker is None),
+        "unsupported_reasons": unsupported,
         "signal_families": sorted(signals),
         "conversation_signals": numbers,
         **({"semantic_thresholds": semantic} if semantic else {}),
@@ -477,17 +667,19 @@ def _inventory(doc, recipe, cards, public):
                 "source": "recipe.signals.conversation and decision.rules",
                 "status": (
                     "editable"
-                    if blocker is None or windows
+                    if blocker is None or editable_windows
                     else "no_supported_parent_shape"
                 ),
                 "late_tool_results": {
                     "parent_compatible": blocker is None,
                     "reason": blocker,
-                    "requires": "a source threshold and the guarded fixed-strong parent",
+                    "requires": "a source threshold and a guarded static catch-all decision",
                 },
                 "tool_result_window_upper": {
                     "targets": windows,
-                    "requires": "an existing AND window with a private negated upper signal and a declared --space domain",
+                    "count_signals": counters,
+                    "requires": "a decision conjunction with a lower and a negated upper assistant_tool_cycle count signal",
+                    **({"reason": window_reason} if window_reason else {}),
                 },
             },
             "binding": {
@@ -496,7 +688,8 @@ def _inventory(doc, recipe, cards, public):
                 "status": "editable" if first else "no_supported_parent_shape",
                 "first_tool_model": {
                     "targets": first,
-                    "requires": "tools offered, tool choice enabled, zero visible assistant messages and two tool-capable models",
+                    "requires": "a static single-model decision whose conjunction requires an offered tool and an enabled tool choice",
+                    **({"reason": first_reason} if first_reason else {}),
                 },
             },
             "priority": {
@@ -576,8 +769,11 @@ def build_space(doc, *, public_model, strong, fast):
             candidate = extract_candidate(child, **args)
             candidate.update(id=ref["id"], source=case_id)
             candidates.append(candidate)
+    inventory = _inventory(doc, recipe, cards, public_model)
     return {
-        "inventory": _inventory(doc, recipe, cards, public_model),
+        "supported": inventory["supported"],
+        "unsupported_reasons": inventory["unsupported_reasons"],
+        "inventory": inventory,
         "candidates": candidates,
         "historical_references": historical,
     }

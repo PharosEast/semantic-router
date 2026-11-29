@@ -62,7 +62,7 @@ def test_inventory_reports_the_supported_edit(site):
     }
 
 
-def test_unsupported_shapes_return_no_sites():
+def test_unsupported_shapes_fall_back_to_direct_predicate_sites():
     recipe = depth_doc()["recipes"][0]
     assert threshold_sites(recipe, DEPTH_STRONG, DEPTH_STRONG) == []
     changed = copy.deepcopy(recipe)
@@ -74,20 +74,35 @@ def test_unsupported_shapes_return_no_sites():
     changed = copy.deepcopy(recipe)
     changed["decisions"][0]["priority"] = 2
     assert threshold_sites(changed, DEPTH_STRONG, DEPTH_FAST) == []
+    # Shapes the ordered-fallback edit cannot predict still expose the one
+    # decision that consumes the signal directly.
+    for change in (
+        lambda r: r["decisions"][1].update(algorithm={"type": "loop"}),
+        lambda r: r["decisions"][2].update(rules=r["decisions"][1]["rules"]),
+        lambda r: r["decisions"][1].update(modelRefs=[{"model": "C"}]),
+    ):
+        changed = copy.deepcopy(recipe)
+        change(changed)
+        (site,) = threshold_sites(changed, DEPTH_STRONG, DEPTH_FAST)
+        assert site["shape"] == "direct_predicate"
+        assert site["decision"] == "reasoning" and site["signal"] == "depth"
+    # A projection that never consumes the signal does not hide the ordered edit.
     changed = copy.deepcopy(recipe)
-    changed["decisions"][1]["algorithm"] = {"type": "loop"}
-    assert threshold_sites(changed, DEPTH_STRONG, DEPTH_FAST) == []
-    changed = copy.deepcopy(recipe)
-    changed["decisions"][2]["rules"] = changed["decisions"][1]["rules"]
-    assert threshold_sites(changed, DEPTH_STRONG, DEPTH_FAST) == []
-    changed = copy.deepcopy(recipe)
-    changed["decisions"][1]["modelRefs"] = [{"model": "C"}]
-    assert threshold_sites(changed, DEPTH_STRONG, DEPTH_FAST) == []
+    changed["projections"] = [{"name": "x"}]
+    (site,) = threshold_sites(changed, DEPTH_STRONG, DEPTH_FAST)
+    assert site["shape"] == "ordered_fallback"
     changed = copy.deepcopy(recipe)
     changed["signals"]["systemone"][0]["predicate"] = {"gte": 1.5}
     assert threshold_sites(changed, DEPTH_STRONG, DEPTH_FAST) == []
     changed = copy.deepcopy(recipe)
-    changed["projections"] = [{"name": "x"}]
+    changed["projections"] = {
+        "scores": [
+            {
+                "name": "effort",
+                "inputs": [{"type": "systemone", "name": "depth", "weight": 1}],
+            }
+        ]
+    }
     assert threshold_sites(changed, DEPTH_STRONG, DEPTH_FAST) == []
 
 
@@ -252,7 +267,11 @@ def gateway(parent, candidate):
 
 def test_observed_speed_threshold_enrolls_in_native_schedule(lab):
     base, args, evidence = inputs(lab)
-    (site,) = lab.inventory()["inventory"]["semantic_thresholds"]
+    (site,) = [
+        s
+        for s in lab.inventory()["inventory"]["semantic_thresholds"]
+        if s.get("shape") == "ordered_fallback"
+    ]
     assert site["signal"] == "depth"
     assert lab.plan(base)["next"]["action"] == "collect_depth_observations"
     candidate = lab.root / "candidate.yaml"
@@ -374,11 +393,16 @@ def test_unscored_parent_and_unsupported_shape_never_gain_a_candidate(lab):
     assert not lab.plan(base, *args)["ranked_probes"]
     lab.doc["recipes"][1]["decisions"][1]["rules"]["on_unknown"] = "no_match"
     fixtures.put(lab.config, lab.doc)
-    assert not lab.inventory()["inventory"].get("semantic_thresholds")
+    sites = lab.inventory()["inventory"]["semantic_thresholds"]
+    assert sites and all(s["shape"] == "direct_predicate" for s in sites)
 
 
 def test_graded_scores_protect_retained_reasoning_on_the_speed_parent(lab):
-    (site,) = lab.inventory()["inventory"]["semantic_thresholds"]
+    (site,) = [
+        s
+        for s in lab.inventory()["inventory"]["semantic_thresholds"]
+        if s.get("shape") == "ordered_fallback"
+    ]
     draft, predicate = propose_threshold(
         lab.doc, "public", site, [0.62, 0.71], [0.83, 0.94]
     )

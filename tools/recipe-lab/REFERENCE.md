@@ -102,6 +102,16 @@ editors as `propose --space`. Expanding an eligible fast window from 1–3 to
 1–8 exposes counts 4–8. Complex or narrowing edits stay available for paired
 gateway probes. Use `--anchor-entry PUBLIC CONFIG` for a multi-entry anchor.
 
+Recognition follows the configuration's signals, not one lane count. Any
+SystemOne signal that exactly one static decision consumes directly is a depth
+target; signals shared by several decisions or consumed through a projection
+are excluded because moving their predicate would not be the cutoff. A
+first-tool target needs one decision conjunction that requires an offered tool
+and an enabled tool choice (an absent assistant-message guard is allowed), and
+the tool-result handoff is appended above the unique catch-all decision. The
+top level reports `supported` and `unsupported_reasons`, listing each family
+that has no editable target and why.
+
 ```bash
 python recipe_lab/loop.py --workspace "$WORK" plan-space \
   --config "$CONFIG" --public-model "$PUBLIC" --strong "$STRONG" --fast "$FAST" \

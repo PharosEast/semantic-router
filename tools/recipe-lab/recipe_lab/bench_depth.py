@@ -288,7 +288,7 @@ def suggest(args, receipt):
     sites = [
         s
         for s in threshold_sites(recipe, args.strong, args.fast)
-        if s["signal"] == args.signal
+        if s["signal"] == args.signal and s.get("shape") == "ordered_fallback"
     ]
     check(
         len(sites) == 1,

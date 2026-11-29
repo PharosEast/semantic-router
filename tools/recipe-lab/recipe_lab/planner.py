@@ -825,7 +825,11 @@ def next_probe(choices, evidence, space, feedback):
                     "compare winning decision, qualified backend and effective parameters",
                 ],
             }
-        sites = space["inventory"].get("semantic_thresholds")
+        sites = [
+            site
+            for site in space["inventory"].get("semantic_thresholds", [])
+            if site.get("shape") == "ordered_fallback"
+        ]
         if sites:
             return {
                 "action": "collect_depth_observations",
