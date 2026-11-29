@@ -16,11 +16,11 @@ import yaml
 
 if __package__:
     from .headroom import unique_fields
-    from .loop_evidence import check, digest, is_number, require_isolated
+    from .loop_evidence import check, digest, is_number, require_isolated, sha
     from .planning_replay import paired_requests, source_binding, token_fit
 else:
     from headroom import unique_fields
-    from loop_evidence import check, digest, is_number, require_isolated
+    from loop_evidence import check, digest, is_number, require_isolated, sha
     from planning_replay import paired_requests, source_binding, token_fit
 
 # The supported edit is exactly one primary lane, one overlap lane and one
@@ -162,6 +162,19 @@ def read_observation(row, site):
     return score, others
 
 
+def input_fingerprint(doc):
+    """The routing-input scope a depth packet was captured under."""
+    routing = (doc.get("global") or {}).get("router") or {}
+    return digest(
+        json.dumps(
+            routing.get("routing_input") or {},
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode("utf-8")
+    )
+
+
 def add_candidate(path, doc, space, configs, tasks, cards):
     raw = path.read_bytes()
     packet = json.loads(raw, object_pairs_hook=unique_fields)
@@ -171,6 +184,13 @@ def add_candidate(path, doc, space, configs, tasks, cards):
         and packet["base_config_sha256"] == space["base_config_sha256"],
         "depth evidence must identify the exact parent configuration and public model",
     )
+    expected_input = input_fingerprint(doc)
+    declared_input = packet.get("input_fingerprint")
+    if declared_input is not None:
+        check(
+            sha(declared_input) == expected_input,
+            "depth evidence was captured under a different routing input",
+        )
     sites = space["inventory"].get("semantic_thresholds", [])
     site = next((s for s in sites if s["signal"] == packet["signal"]), None)
     check(site, "signal has no supported single-site priority edit")
@@ -233,6 +253,8 @@ def add_candidate(path, doc, space, configs, tasks, cards):
             eligible_scores.add(score)
     result = {
         "evidence_sha256": digest(raw),
+        "input_fingerprint": expected_input,
+        "input_unbound": declared_input is None,
         "observations": len(seen),
         "signal": site["signal"],
         "eligible_scores": sorted(eligible_scores),

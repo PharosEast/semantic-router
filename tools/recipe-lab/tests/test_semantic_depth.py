@@ -18,7 +18,12 @@ import test_loop as fixtures
 import test_planner
 import yaml
 from recipe_lab.loop_evidence import digest
-from recipe_lab.semantic_depth import propose_threshold, score_value, threshold_sites
+from recipe_lab.semantic_depth import (
+    input_fingerprint,
+    propose_threshold,
+    score_value,
+    threshold_sites,
+)
 from test_planning_probe import sample
 from test_speed_draft import compiled
 from tests.fixtures import DEPTH_FAST, DEPTH_PUBLIC, DEPTH_STRONG, depth_doc
@@ -297,6 +302,33 @@ def test_observed_speed_threshold_enrolls_in_native_schedule(lab):
     fixtures.put(evidence, packet)
     with redirect_stderr(io.StringIO()), pytest.raises(SystemExit):
         lab.cli("schedule", "--card", card)
+
+
+def test_depth_evidence_reports_and_checks_the_routing_input(lab):
+    base, args, evidence = inputs(lab)
+    report = lab.plan(base, *args)["space"]["depth_evidence"]
+    assert report["input_unbound"] is True
+    assert report["input_fingerprint"] == input_fingerprint(lab.doc)
+    packet = fixtures.get(evidence)
+    packet["input_fingerprint"] = report["input_fingerprint"]
+    fixtures.put(evidence, packet)
+    report = lab.plan(base, *args)["space"]["depth_evidence"]
+    assert report["input_unbound"] is False
+    for bad in ("0" * 64, "not-a-sha", 7):
+        packet["input_fingerprint"] = bad
+        fixtures.put(evidence, packet)
+        with redirect_stderr(io.StringIO()), pytest.raises(SystemExit):
+            lab.plan(base, *args)
+
+
+def test_input_fingerprint_tracks_the_routing_input_scope(lab):
+    original = input_fingerprint(lab.doc)
+    assert input_fingerprint(copy.deepcopy(lab.doc)) == original
+    changed = copy.deepcopy(lab.doc)
+    changed.setdefault("global", {}).setdefault("router", {})["routing_input"] = {
+        "skip_user_messages_matching": ["^<quoted>$"]
+    }
+    assert input_fingerprint(changed) != original
 
 
 def test_parent_identity_and_independent_guards(lab):
