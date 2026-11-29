@@ -238,6 +238,8 @@ recipe-lab loop --workspace "$WORK" record --run "$RUN" --arm speed \
 recipe-lab loop --workspace "$WORK" next > "$WORK/next.json"
 recipe-lab loop --workspace "$WORK" tree --parent "$PARENT" --fast "$FAST" \
   --schedule-card card.json > "$WORK/tree.json"
+recipe-lab loop --workspace "$WORK" state --parent "$PARENT" --fast "$FAST" \
+  --schedule-card card.json > "$WORK/state.json"
 recipe-lab loop --workspace "$WORK" plan-space --config "$CONFIG" \
   --public-model "$PUBLIC" --strong "$STRONG" --fast "$FAST" --anchor "$HAND_TUNED"
 recipe-lab loop --workspace "$WORK" plan-dev --base "$PARENT" --fast "$FAST" \
@@ -251,7 +253,9 @@ recipe-lab loop --workspace "$WORK" decision-summary --card card.json
 `record` imports one independently graded arm behind its fingerprint; `next`
 exports development attribution with related casebook references; `tree`
 derives the read-only search tree (root, edit family, equivalence class,
-completed study) from the same ledger and cards;
+completed study) from the same ledger and cards; `state` turns that tree into
+the F1–F7 posture features and a rule-based `STOP`/`MEASURE`/`EXPLORE`/
+`EXPLOIT` diagnosis (missing evidence stays `null`);
 `plan-space` inventories the deployed recipe and its supported edits;
 `plan-dev` ranks candidate probes on verified request prefixes; `propose`
 materializes a bounded edit (typed `--space` values or a recipe replacement);

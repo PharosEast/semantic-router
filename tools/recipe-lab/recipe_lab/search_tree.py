@@ -343,21 +343,38 @@ def _explanation(summary):
     return "other" if status in ("drop", "defer") else None
 
 
+def _seconds_saved(summary):
+    return round(
+        sum(
+            (stats.get("paired") or {}).get("joint_seconds_saved") or 0.0
+            for stats in (summary.get("by_task") or {}).values()
+        ),
+        6,
+    )
+
+
 def _study(summary):
     status = summary["decision"]
     counted = status in ("advance", "revise", "drop")
+    cost = summary.get("cost") or {}
     return {
         "study": summary["study"],
         "card_sha256": summary["card_sha256"],
         "decision": status,
         "complete": bool(summary["complete"]),
         "counted": counted,
+        "order": None,
         "reward": None,
         "guard_task": summary["guard_task"],
         "target_task": summary["target_task"],
         "candidate_sha256": summary["candidate_sha256"],
         "reflection": {
             "predicted_change": summary["prediction"],
+            "observed_change": {
+                "spent_episodes": cost.get("spent_episodes"),
+                "invalid_attempts": cost.get("invalid_attempts"),
+                "seconds_saved": _seconds_saved(summary),
+            },
             "outcome": {"decision": status, "reason": summary.get("reason")},
             "explanation_class": _explanation(summary),
             "reopen_if": summary.get("reopen_when"),
@@ -389,11 +406,14 @@ def build(ledger, parent_id, *, fast, cards=(), signal_evidence=None, headroom=N
     classes, excluded, families = _inventory_classes(inventory, strong, fast)
     by_id = {item["class_id"]: item for item in classes}
     studies, unmatched = [], []
+    order = 0
 
     for path in paths:
         summary = decision_summary.summarize(ledger, path)
         check(summary["complete"], f"incomplete schedule card: {path}")
         study = _study(summary)
+        study["order"] = order
+        order += 1
         family, class_id = _locate(_study_predicate(summary.get("action") or {}))
         if family is None:
             study["unmatched_reason"] = "unrecognized edit action"

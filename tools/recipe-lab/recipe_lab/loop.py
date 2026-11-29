@@ -512,6 +512,14 @@ def main(argv=None, *, prog=None):
     tree.add_argument("--schedule-card", type=Path, action="append", default=[])
     tree.add_argument("--signal-evidence", type=Path)
     tree.add_argument("--headroom", type=Path)
+    state = subs.add_parser(
+        "state", help="derive the read-only search state and mode from the ledger"
+    )
+    state.add_argument("--parent", required=True)
+    state.add_argument("--fast", required=True)
+    state.add_argument("--schedule-card", type=Path, action="append", default=[])
+    state.add_argument("--signal-evidence", type=Path)
+    state.add_argument("--headroom", type=Path)
     planner.add_arguments(subs)
     improver_eval.add_arguments(subs)
     search_accounting.add_arguments(subs)
@@ -630,6 +638,23 @@ def main(argv=None, *, prog=None):
                 signal_evidence=args.signal_evidence,
                 headroom=args.headroom,
             )
+        elif args.cmd == "state":
+            if __package__:
+                from . import mode_control, search_state, search_tree as tree_module
+            else:
+                import mode_control
+                import search_state
+                import search_tree as tree_module
+            tree = tree_module.build(
+                ledger,
+                args.parent,
+                fast=args.fast,
+                cards=args.schedule_card,
+                signal_evidence=args.signal_evidence,
+                headroom=args.headroom,
+            )
+            result = search_state.build(tree, headroom=args.headroom)
+            result["mode"] = mode_control.diagnose(result)
         elif args.cmd in ("plan-space", "plan-dev"):
             result = planner.run(ledger, args)
         elif args.cmd == "search-freeze":

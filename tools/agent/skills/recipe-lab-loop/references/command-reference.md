@@ -382,6 +382,14 @@ document; report delivery goes to stderr.
   counted). `--signal-evidence` fills `changed_requests` for the classes it
   can replay; `--headroom` only pins the manifest hash for the later state
   layer. The command never writes to the ledger and never dispatches.
+- `recipe-lab loop state --parent REC --fast F [--schedule-card CARD]
+  [--signal-evidence PACKET] [--headroom REPORT]`
+  Turn the same evidence bundle into the F1–F7 posture features and a
+  rule-based mode diagnosis (`STOP` > `MEASURE` > `EXPLORE` > `EXPLOIT`).
+  Missing evidence is reported as `null` with a reason; F1 only uses a
+  headroom report, and the conservative brake turns consecutive
+  non-positive exploration/exploitation rounds into `MEASURE`. The command
+  does not allocate a candidate or dispatch work.
 - `recipe-lab loop plan-space --config C --public-model M --strong S
   --fast F [--anchor A] [--reference R] [--edit-space FILE]
   [--signal-evidence PACKET]`
