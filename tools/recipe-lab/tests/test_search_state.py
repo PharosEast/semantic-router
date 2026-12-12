@@ -221,6 +221,31 @@ class SearchStateTest(unittest.TestCase):
             [{"mode": "EXPLOIT", "reward": 1.0}],
         )
 
+    def test_unscored_studies_do_not_form_a_losing_streak(self):
+        tree = search_tree.build(self.f.ledger, self.f.base, fast="B")
+        tree["root"]["unmatched_studies"] = [
+            {
+                "study": name,
+                "order": index,
+                "counted": True,
+                "decision": "drop",
+                "reward": None,
+                "reflection": {"observed_change": {}},
+            }
+            for index, name in enumerate(("a", "b", "c"))
+        ]
+        previous = mode_control.previous_from_tree(tree)
+        self.assertEqual(previous, [])
+        state = search_state.build(tree)
+        self.assertNotEqual(mode_control.diagnose(state, previous)["mode"], "STOP")
+        # Even a caller that passes unscored rounds cannot form a losing streak.
+        self.assertNotEqual(
+            mode_control.diagnose(state, [{"mode": "EXPLORE", "reward": None}] * 3)[
+                "mode"
+            ],
+            "STOP",
+        )
+
     def test_mode_priority_and_brakes(self):
         def state(**values):
             return {

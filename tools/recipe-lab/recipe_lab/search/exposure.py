@@ -293,10 +293,17 @@ def annotate(doc, space, path, *, public, strong, fast, base_sha):
     mismatches = 0
     for row in rows:
         decision = rule_replay.select(parent, row, unknown)
-        if (decision or {}).get("name") != row["decision"]:
+        replayed = rule_replay.route(decision)
+        recorded_model = row.get("selected_model")
+        if (decision or {}).get("name") != row["decision"] or (
+            isinstance(recorded_model, str)
+            and recorded_model
+            and replayed[1] is not None
+            and replayed[1] != recorded_model
+        ):
             mismatches += 1
             continue
-        parent_routes.append((row, rule_replay.route(decision)))
+        parent_routes.append((row, replayed))
     entries = []
     for entry, action, raw, value in _entries(
         inventory, inventory["recipe"], base_sha, public

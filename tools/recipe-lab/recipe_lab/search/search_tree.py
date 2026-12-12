@@ -766,6 +766,8 @@ def build(ledger, parent_id, *, fast, cards=(), signal_evidence=None, headroom=N
                 "signature",
                 "directions",
                 "partial",
+                "unknown_routes",
+                "unknown_conditions",
             ):
                 if key in entry:
                     node[key] = entry[key]

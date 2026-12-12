@@ -171,6 +171,93 @@ class SearchTreeTest(unittest.TestCase):
             self.assertEqual(items, [uncertain])
             self.assertNotIn("pruned", uncertain)
 
+    def test_unknown_route_evidence_keeps_a_declared_class(self):
+        parent = {
+            "record_id": "parent",
+            "kind": "measurement",
+            "split": "dev",
+            "config_sha256": "2" * 64,
+            "public_model": "public",
+            "strong_model": "A",
+            "recipe": "r",
+            "cases": {},
+        }
+        ledger = SimpleNamespace(
+            measure=lambda ident: parent,
+            path=Path(self.f.root) / "ledger.jsonl",
+        )
+        inventory = {
+            "recipe": "r",
+            "families": {
+                "trigger": {
+                    "late_tool_results": {"parent_compatible": False},
+                    "tool_result_window_upper": {"targets": [], "reason": "none"},
+                },
+                "binding": {"first_tool_model": {"targets": []}},
+            },
+            "decisions": [{"name": "fast", "models": ["A"], "priority": 100}],
+            "decision_priorities": [
+                {
+                    "decision": "fast",
+                    "editable": True,
+                    "classes": [{"priority": 100}],
+                }
+            ],
+            "choice_labels": [],
+            "projection_boundaries": [],
+        }
+        stub = SimpleNamespace(
+            verify=lambda row: None,
+            released_assignments=lambda ledger, paths: set(),
+            check_visible=lambda rows, released: None,
+            baseline_config=lambda row: {},
+        )
+        packet_path = Path(self.f.root) / "uncertain-packet.json"
+        packet_path.write_text(
+            json.dumps({"schema": "recipe-lab-signal-evidence-v1", "requests": []}),
+            encoding="utf-8",
+        )
+        annotated = {
+            "packet_sha256": "e" * 64,
+            "rows": 1,
+            "evaluated_requests": 1,
+            "parent_mismatches": 0,
+            "unknown_conditions": {},
+            "entries": [
+                {
+                    "family": "decision_priority",
+                    "decision": "fast",
+                    "class": 100,
+                    "changed_requests": 0,
+                    "unknown_routes": 1,
+                    "unknown_conditions": {"systemone:task": 1},
+                    "signature": [],
+                    "exposure_seconds": 0.0,
+                    "directions": {"toward_fast": 0, "toward_strong": 0, "other": 0},
+                }
+            ],
+        }
+        with (
+            mock.patch.object(search_tree, "_loop", return_value=stub),
+            mock.patch.object(
+                search_tree, "build_space", return_value={"inventory": inventory}
+            ),
+            mock.patch.object(search_tree.exposure, "annotate", return_value=annotated),
+        ):
+            tree = search_tree.build(
+                ledger, "parent", fast="B", signal_evidence=packet_path
+            )
+        node = next(
+            item
+            for family in tree["root"]["families"]
+            for item in family["classes"]
+            if item["class_id"] == "priority:fast:100"
+        )
+        self.assertEqual(node["unknown_routes"], 1)
+        self.assertEqual(node["unknown_conditions"], {"systemone:task": 1})
+        self.assertNotIn("pruned", node)
+        self.assertEqual(tree["root"]["excluded_classes"], [])
+
     def test_native_edit_card_recovers_its_class_from_the_pinned_space(self):
         spaces = [
             (
