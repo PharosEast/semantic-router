@@ -1090,6 +1090,8 @@ def build(
                 "signature",
                 "directions",
                 "partial",
+                "unknown_routes",
+                "unknown_conditions",
             ):
                 if key in entry:
                     node[key] = entry[key]

@@ -36,18 +36,24 @@ def previous_from_tree(tree, limit=3):
     """Approximate the recent mode history from scored studies.
 
     The ledger does not persist the old mode, so a non-positive study is read
-    as exploration/exploitation without a gain. This is only used to feed the
-    conservative brake; it never changes the current feature values.
+    as exploration/exploitation without a gain. Unscored studies are excluded
+    from the streak: a missing reward is unknown, not a zero-reward round.
+    This is only used to feed the conservative brake; it never changes the
+    current feature values.
     """
     studies = search_tree.local_studies(tree)
     counted = sorted(
-        (study for study in studies if study["counted"]),
+        (
+            study
+            for study in studies
+            if study["counted"] and type(study.get("reward")) in (int, float)
+        ),
         key=lambda item: item["order"],
     )[-limit:]
     return [
         {
-            "mode": "EXPLOIT" if (study["reward"] or 0) > 0 else "EXPLORE",
-            "reward": study["reward"] or 0,
+            "mode": "EXPLOIT" if study["reward"] > 0 else "EXPLORE",
+            "reward": study["reward"],
         }
         for study in counted
     ]
@@ -102,7 +108,9 @@ def diagnose(state, previous=()):
         basis.append("insufficient evidence for a trend; start with exploration")
     tail = list(previous)[-3:]
     losses = [
-        item.get("mode") in ("EXPLORE", "EXPLOIT") and (item.get("reward") or 0) <= 0
+        item.get("mode") in ("EXPLORE", "EXPLOIT")
+        and type(item.get("reward")) in (int, float)
+        and item["reward"] <= 0
         for item in tail
     ]
     if mode != "STOP" and len(tail) == 3 and all(losses):  # noqa: PLR2004
